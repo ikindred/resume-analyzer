@@ -31,7 +31,12 @@ export interface NewApplication {
   jobDescriptionId: string;
   resumeId: string | null;
   rankScore: number | null;
-  summary: ApplicationSummary | null;
+  /** v1 `ApplicationSummary` (backfill) or the pipeline's narrative + gates object. */
+  summary: object | null;
+  /** The screening run that produced this score; an existing `run_id` is kept when omitted. */
+  runId?: string | null;
+  /** A must-have rated <= 2 or a failed facts gate (see `lib/scoring/rankScore.ts`). */
+  gated?: boolean;
 }
 
 /**
@@ -43,15 +48,48 @@ export async function upsertApplication(
   input: NewApplication,
 ): Promise<{ id: string }> {
   const res = await db.query<{ id: string }>(
-    `INSERT INTO applications (candidate_id, job_description_id, resume_id, rank_score, summary)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO applications
+       (candidate_id, job_description_id, resume_id, rank_score, summary, run_id, gated)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (candidate_id, job_description_id) DO UPDATE SET
        resume_id = EXCLUDED.resume_id,
        rank_score = EXCLUDED.rank_score,
        summary = EXCLUDED.summary,
+       run_id = COALESCE(EXCLUDED.run_id, applications.run_id),
+       gated = EXCLUDED.gated,
        updated_at = now()
      RETURNING id`,
-    [input.candidateId, input.jobDescriptionId, input.resumeId, input.rankScore, input.summary],
+    [
+      input.candidateId,
+      input.jobDescriptionId,
+      input.resumeId,
+      input.rankScore,
+      input.summary,
+      input.runId ?? null,
+      input.gated ?? false,
+    ],
+  );
+  return { id: res.rows[0].id };
+}
+
+/**
+ * Creates (or re-links to the current run) the application row BEFORE judging, so every model call
+ * of the run carries an `application_id`. Scores and summary of an earlier screening are kept
+ * until `upsertApplication` replaces them at the end.
+ */
+export async function ensureApplication(
+  db: Queryable,
+  input: { candidateId: string; jobDescriptionId: string; resumeId: string | null; runId: string },
+): Promise<{ id: string }> {
+  const res = await db.query<{ id: string }>(
+    `INSERT INTO applications (candidate_id, job_description_id, resume_id, run_id)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (candidate_id, job_description_id) DO UPDATE SET
+       resume_id = EXCLUDED.resume_id,
+       run_id = EXCLUDED.run_id,
+       updated_at = now()
+     RETURNING id`,
+    [input.candidateId, input.jobDescriptionId, input.resumeId, input.runId],
   );
   return { id: res.rows[0].id };
 }

@@ -12,6 +12,7 @@ import { UploadZone } from "@/components/UploadZone";
 import type { ResumeAnalysis } from "@/lib/analyzeResume";
 import { EMPTY_HR_CRITERIA, type HrCriteria } from "@/lib/hrCriteria";
 import type { RankApiResponse } from "@/lib/rankResult";
+import { startAndAwaitRun, type RunProgress } from "@/lib/screening/runClient";
 import {
   downloadFormattedResumePdf,
   downloadSingleResumePdf,
@@ -67,6 +68,7 @@ export default function Home() {
   const [rankResult, setRankResult] = useState<RankApiResponse | null>(null);
   const [analysisModel, setAnalysisModel] = useState(DEFAULT_ANALYSIS_SELECTION);
   const [consent, setConsent] = useState(false);
+  const [progress, setProgress] = useState<RunProgress | null>(null);
 
   const onFileSelect = useCallback((f: File | null, hint: string | null) => {
     setFile(f);
@@ -199,31 +201,23 @@ export default function Home() {
     appendSelection(formData, analysisModel);
 
     try {
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        const msg =
-          typeof data.error === "string"
-            ? data.error
-            : "Analysis failed. Please try again.";
-        setError(msg);
+      // A single upload is a one-candidate background run.
+      const run = await startAndAwaitRun("/api/analyze", formData, setProgress);
+      const first = run.candidates[0];
+      if (!first) {
+        setError(run.failed[0]?.error ?? "Analysis failed. Please try again.");
         return;
       }
-
-      if (data && typeof data === "object" && "analysis" in data) {
-        setResult((data as { analysis: ResumeAnalysis }).analysis);
-      } else {
-        setResult(data as ResumeAnalysis);
-      }
-    } catch {
-      setError("Network error. Check your connection and try again.");
+      setResult(first.analysis);
+    } catch (e) {
+      setError(
+        e instanceof TypeError || !(e instanceof Error)
+          ? "Network error. Check your connection and try again."
+          : e.message,
+      );
     } finally {
       setLoading(false);
+      setProgress(null);
     }
   };
 
@@ -242,27 +236,17 @@ export default function Home() {
     appendSelection(formData, analysisModel);
 
     try {
-      const res = await fetch("/api/rank", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        const msg =
-          typeof data.error === "string"
-            ? data.error
-            : "Ranking failed. Please try again.";
-        setError(msg);
-        return;
-      }
-
-      setRankResult(data as RankApiResponse);
-    } catch {
-      setError("Network error. Check your connection and try again.");
+      const run = await startAndAwaitRun("/api/rank", formData, setProgress);
+      setRankResult({ criteria, candidates: run.candidates, failed: run.failed });
+    } catch (e) {
+      setError(
+        e instanceof TypeError || !(e instanceof Error)
+          ? "Network error. Check your connection and try again."
+          : e.message,
+      );
     } finally {
       setLoading(false);
+      setProgress(null);
     }
   };
 
@@ -538,6 +522,15 @@ export default function Home() {
             )}
           </div>
 
+          {busy && progress && progress.total > 0 && (
+            <p
+              role="status"
+              className="text-center text-sm font-medium text-slate-600 dark:text-slate-400"
+            >
+              Screened {progress.completed + progress.failed} of {progress.total} in the
+              background…
+            </p>
+          )}
           {busy && <LoadingSkeleton />}
 
           {result && !busy && mode === "single" && (

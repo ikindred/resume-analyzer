@@ -1,0 +1,145 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { invokeStructured } = vi.hoisted(() => ({ invokeStructured: vi.fn() }));
+vi.mock("@/lib/llm/structured", () => ({ invokeStructured }));
+
+import type { RetrievedChunk } from "@/lib/rag/retrieve";
+import {
+  buildJudgeSystemPrompt,
+  judgeRequirement,
+  judgeYoe,
+  sanitizeJudgement,
+  truncateWords,
+} from "@/lib/screening/judge";
+
+const chunks: RetrievedChunk[] = [
+  { id: 11, section: "experience", ordinal: 1, content: "Built React apps for 4 years.", tag: "exp-1" },
+  { id: 12, section: "skills", ordinal: 2, content: "React, TypeScript", tag: "skills" },
+];
+const requirement = { id: "req-1", label: "React experience", kind: "must", minValue: null };
+const selection = { provider: "anthropic", model: "claude-sonnet-5-5" } as const;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("sanitizeJudgement", () => {
+  const ids = [11, 12];
+
+  it("keeps valid ids and the rating", () => {
+    expect(
+      sanitizeJudgement({ rating: 4, confidence: 0.8, chunkIds: [11, 12], rationale: "Built React apps." }, ids),
+    ).toEqual({ rating: 4, confidence: 0.8, evidenceChunkIds: [11, 12], rationale: "Built React apps." });
+  });
+
+  it("drops chunk ids that were not retrieved", () => {
+    const out = sanitizeJudgement({ rating: 5, confidence: 1, chunkIds: [11, 999, 12, 13], rationale: "x" }, ids);
+    expect(out.evidenceChunkIds).toEqual([11, 12]);
+  });
+
+  it("falls back to rating 1 when no cited id survives", () => {
+    const out = sanitizeJudgement({ rating: 5, confidence: 0.9, chunkIds: [999], rationale: "x" }, ids);
+    expect(out.rating).toBe(1);
+    expect(out.evidenceChunkIds).toEqual([]);
+  });
+
+  it("falls back to rating 1 when the model cites nothing", () => {
+    expect(sanitizeJudgement({ rating: 3, confidence: 0.5, chunkIds: [], rationale: "x" }, ids).rating).toBe(1);
+  });
+
+  it("deduplicates ids and ignores non-integers", () => {
+    const out = sanitizeJudgement({ rating: 3, confidence: 0.5, chunkIds: [11, 11, 11.5], rationale: "x" }, ids);
+    expect(out.evidenceChunkIds).toEqual([11]);
+  });
+
+  it("clamps rating to 1-5 (rounded) and confidence to 0-1, and survives NaN", () => {
+    expect(sanitizeJudgement({ rating: 9, confidence: 3, chunkIds: [11], rationale: "x" }, ids)).toMatchObject({
+      rating: 5,
+      confidence: 1,
+    });
+    expect(sanitizeJudgement({ rating: 3.6, confidence: -1, chunkIds: [11], rationale: "x" }, ids)).toMatchObject({
+      rating: 4,
+      confidence: 0,
+    });
+    expect(
+      sanitizeJudgement({ rating: Number.NaN, confidence: Number.NaN, chunkIds: [11], rationale: "x" }, ids),
+    ).toMatchObject({ rating: 1, confidence: 0 });
+  });
+
+  it("truncates the rationale to 30 words", () => {
+    const long = Array.from({ length: 45 }, (_, i) => `w${i}`).join(" ");
+    const out = sanitizeJudgement({ rating: 3, confidence: 0.5, chunkIds: [11], rationale: long }, ids);
+    expect(out.rationale.split(" ")).toHaveLength(30);
+    expect(truncateWords("a b c", 30)).toBe("a b c");
+  });
+});
+
+describe("judgeYoe (no LLM)", () => {
+  it.each([
+    [5, 5, 5],
+    [7, 5, 5],
+    [4, 5, 4],
+    [3, 5, 3],
+    [1.5, 5, 2],
+    [0.5, 5, 1],
+    [0, 5, 1],
+  ])("%s years against a %s-year minimum rates %s", (years, min, rating) => {
+    expect(judgeYoe(years, min).rating).toBe(rating);
+  });
+
+  it("rates unknown years a neutral 3 with confidence 0, and cites no chunks", () => {
+    expect(judgeYoe(null, 5)).toMatchObject({ rating: 3, confidence: 0, evidenceChunkIds: [] });
+    expect(judgeYoe(4, null)).toMatchObject({ rating: 3, confidence: 0 });
+  });
+
+  it("never calls the model", () => {
+    judgeYoe(4, 5);
+    expect(invokeStructured).not.toHaveBeenCalled();
+  });
+});
+
+describe("judgeRequirement", () => {
+  it("skips the model and rates 1 when nothing was retrieved", async () => {
+    const out = await judgeRequirement({ requirement, chunks: [], selection });
+    expect(out).toMatchObject({ rating: 1, evidenceChunkIds: [] });
+    expect(invokeStructured).not.toHaveBeenCalled();
+  });
+
+  it("makes one judge call with the chunk ids in the prompt and the run context", async () => {
+    invokeStructured.mockResolvedValue({
+      data: { rating: 4, confidence: 0.9, chunkIds: [11, 4242], rationale: "Four years of React." },
+      usage: null,
+    });
+
+    const out = await judgeRequirement({ requirement, chunks, selection, runId: "run-1", applicationId: "app-1" });
+
+    expect(invokeStructured).toHaveBeenCalledTimes(1);
+    const call = invokeStructured.mock.calls[0][0] as {
+      system: string;
+      user: string;
+      ctx: Record<string, unknown>;
+    };
+    expect(call.ctx).toMatchObject({ operation: "judge", selection, runId: "run-1", applicationId: "app-1" });
+    expect(call.user).toContain("[chunk 11 | exp-1 | experience]");
+    expect(call.user).toContain("React experience");
+    expect(out.evidenceChunkIds).toEqual([11]);
+    expect(out.rating).toBe(4);
+  });
+
+  it("propagates model errors so the caller can fail the file", async () => {
+    invokeStructured.mockRejectedValue(new Error("boom"));
+    await expect(judgeRequirement({ requirement, chunks, selection })).rejects.toThrow("boom");
+  });
+});
+
+describe("judge prompt", () => {
+  it("states the evidence-only rules and the RA 10911 ban, with no age criterion", () => {
+    const system = buildJudgeSystemPrompt();
+    expect(system).toContain("ONLY evidence");
+    expect(system).toMatch(/rationale is at most 30 words/);
+    expect(system).toContain("RA 10911");
+    expect(system).toMatch(/civil status/);
+    expect(system).toMatch(/religion/);
+    expect(system).not.toMatch(/minAge|maxAge|Age range/i);
+  });
+});

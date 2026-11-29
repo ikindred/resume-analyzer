@@ -1,0 +1,229 @@
+/**
+ * Ranked applications for one job (GET /api/jobs/:id/shortlist). The order is computed here in TS
+ * with `compareRanked`, never by an LLM; contact details are masked on list reads.
+ */
+import type { Queryable } from "@/lib/records/db";
+import { maskEmail, maskPhone } from "@/lib/records/mask";
+import { compareRanked, mustHaveAverage } from "@/lib/scoring/rankScore";
+
+/** A requirement rated at least this is "met" (a must-have rated <= 2 gates the candidate). */
+export const MUST_MET_RATING = 3;
+const SHORTLIST_LIMIT = 500;
+
+export interface ShortlistRequirement {
+  id: string;
+  ordinal: number;
+  label: string;
+  kind: string;
+  weight: number;
+  /** Screened applications that rated this requirement >= MUST_MET_RATING. */
+  metCount: number;
+}
+
+export interface ShortlistCriterion {
+  requirementId: string;
+  rating: number;
+  confidence: number | null;
+  evidenceChunkIds: number[];
+  rationale: string | null;
+}
+
+export interface ShortlistItem {
+  rank: number;
+  applicationId: string;
+  candidateId: string;
+  resumeId: string | null;
+  fullName: string;
+  /** Masked. */
+  email: string;
+  /** Masked. */
+  phone: string;
+  fileName: string;
+  status: string;
+  rankScore: number;
+  gated: boolean;
+  recruiterRating: number | null;
+  source: string;
+  createdAt: Date;
+  totalYears: number | null;
+  mustHaveAvg: number | null;
+  mustMet: number;
+  mustTotal: number;
+  /** Narrative + gates written by the pipeline (or a v1 summary for legacy rows). */
+  summary: unknown;
+  /** Only with `detail`. */
+  criteria?: ShortlistCriterion[];
+  /** Resume body without contact info; only with `detail`. */
+  body?: Record<string, unknown>;
+}
+
+export interface Shortlist {
+  requirements: ShortlistRequirement[];
+  items: ShortlistItem[];
+}
+
+export interface ShortlistOptions {
+  /** Only applications screened by this run. */
+  runId?: string;
+  detail?: boolean;
+}
+
+interface RequirementRow {
+  id: string;
+  ordinal: number;
+  label: string;
+  kind: string;
+  weight: number;
+}
+
+interface ApplicationRow {
+  id: string;
+  candidate_id: string;
+  resume_id: string | null;
+  full_name: string | null;
+  email: string | null;
+  phone: string | null;
+  status: string;
+  rank_score: number;
+  gated: boolean;
+  recruiter_rating: number | null;
+  source: string;
+  summary: unknown;
+  created_at: Date;
+  file_name: string | null;
+  facts: { totalYears?: unknown } | null;
+  extracted: Record<string, unknown> | null;
+}
+
+interface ScoreRow {
+  application_id: string;
+  requirement_id: string;
+  rating: number;
+  confidence: number | null;
+  evidence_chunk_ids: Array<string | number> | null;
+  rationale: string | null;
+}
+
+export async function getShortlist(
+  db: Queryable,
+  jobId: string,
+  options: ShortlistOptions = {},
+): Promise<Shortlist> {
+  const requirements = await db.query<RequirementRow>(
+    `SELECT id, ordinal, label, kind, weight
+       FROM job_requirements WHERE job_description_id = $1 ORDER BY ordinal`,
+    [jobId],
+  );
+
+  const params: unknown[] = [jobId];
+  let runFilter = "";
+  if (options.runId) {
+    params.push(options.runId);
+    runFilter = " AND a.run_id = $2";
+  }
+
+  // Applications without a score are in flight (created before judging) and stay out of the list.
+  const apps = await db.query<ApplicationRow>(
+    `SELECT a.id, a.candidate_id, a.resume_id, c.full_name, c.email, c.phone, a.status,
+            a.rank_score, a.gated, a.recruiter_rating, a.source, a.summary, a.created_at,
+            r.file_name, r.facts, r.extracted
+       FROM applications a
+       JOIN candidates c ON c.id = a.candidate_id
+       LEFT JOIN resumes r ON r.id = a.resume_id
+      WHERE a.job_description_id = $1${runFilter} AND a.rank_score IS NOT NULL
+      ORDER BY a.created_at, a.id
+      LIMIT ${SHORTLIST_LIMIT}`,
+    params,
+  );
+
+  const scores = await db.query<ScoreRow>(
+    `SELECT cs.application_id, cs.requirement_id, cs.rating, cs.confidence,
+            cs.evidence_chunk_ids, cs.rationale
+       FROM criterion_scores cs JOIN applications a ON a.id = cs.application_id
+      WHERE a.job_description_id = $1${runFilter}`,
+    params,
+  );
+
+  const requirementById = new Map<string, RequirementRow>();
+  requirements.rows.forEach((r) => requirementById.set(r.id, r));
+
+  const criteriaByApp = new Map<string, ShortlistCriterion[]>();
+  scores.rows.forEach((row) => {
+    if (!requirementById.has(row.requirement_id)) return;
+    const list = criteriaByApp.get(row.application_id) ?? [];
+    list.push({
+      requirementId: row.requirement_id,
+      rating: row.rating,
+      confidence: row.confidence,
+      evidenceChunkIds: (row.evidence_chunk_ids ?? []).map(Number),
+      rationale: row.rationale,
+    });
+    criteriaByApp.set(row.application_id, list);
+  });
+
+  const mustTotal = requirements.rows.filter((r) => r.kind === "must").length;
+  const metCount = new Map<string, number>();
+
+  const unranked = apps.rows.map((app) => {
+    const criteria = (criteriaByApp.get(app.id) ?? []).slice().sort(
+      (a, b) =>
+        (requirementById.get(a.requirementId)?.ordinal ?? 0) -
+        (requirementById.get(b.requirementId)?.ordinal ?? 0),
+    );
+    const scored = criteria.map((c) => ({
+      rating: c.rating,
+      weight: requirementById.get(c.requirementId)?.weight ?? 1,
+      kind: requirementById.get(c.requirementId)?.kind ?? "",
+    }));
+    let mustMet = 0;
+    criteria.forEach((c) => {
+      if (c.rating < MUST_MET_RATING) return;
+      metCount.set(c.requirementId, (metCount.get(c.requirementId) ?? 0) + 1);
+      if (requirementById.get(c.requirementId)?.kind === "must") mustMet += 1;
+    });
+    const totalYears = app.facts?.totalYears;
+    return {
+      app,
+      criteria,
+      mustMet,
+      mustHaveAvg: mustHaveAverage(scored),
+      totalYears: typeof totalYears === "number" ? totalYears : null,
+    };
+  });
+
+  const ranked = unranked.slice().sort((a, b) =>
+    compareRanked(
+      { id: a.app.id, gated: a.app.gated, score: a.app.rank_score, mustHaveAvg: a.mustHaveAvg, createdAt: a.app.created_at },
+      { id: b.app.id, gated: b.app.gated, score: b.app.rank_score, mustHaveAvg: b.mustHaveAvg, createdAt: b.app.created_at },
+    ),
+  );
+
+  return {
+    requirements: requirements.rows.map((r) => ({ ...r, metCount: metCount.get(r.id) ?? 0 })),
+    items: ranked.map((entry, index) => {
+      const { app } = entry;
+      return {
+        rank: index + 1,
+        applicationId: app.id,
+        candidateId: app.candidate_id,
+        resumeId: app.resume_id,
+        fullName: app.full_name ?? "",
+        email: maskEmail(app.email),
+        phone: maskPhone(app.phone),
+        fileName: app.file_name ?? "",
+        status: app.status,
+        rankScore: app.rank_score,
+        gated: app.gated,
+        recruiterRating: app.recruiter_rating,
+        source: app.source,
+        createdAt: app.created_at,
+        totalYears: entry.totalYears,
+        mustHaveAvg: entry.mustHaveAvg,
+        mustMet: entry.mustMet,
+        mustTotal,
+        summary: app.summary,
+        ...(options.detail ? { criteria: entry.criteria, body: app.extracted ?? {} } : {}),
+      };
+    }),
+  };
+}

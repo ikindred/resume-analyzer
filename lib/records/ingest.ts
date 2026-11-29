@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { ResumeAnalysis, ResumeBodyFacts } from "@/lib/analyzeResume";
+import type { ResumeBodyFacts } from "@/lib/analyzeResume";
 import { getPool } from "@/lib/db";
 import { MAX_RESUME_BYTES } from "@/lib/ingest/limits";
 import { readResume } from "@/lib/ingest/readResume";
@@ -93,7 +93,7 @@ export async function loadOrReadResume(
 const EMPTY_CONTACT = { email: "", phone: "", location: "" } as const;
 
 /** Resume body as stored in `resumes.extracted`: contact lives only on the candidate row. */
-export function toStoredBody(analysis: ResumeAnalysis): Record<string, unknown> {
+export function toStoredBody(analysis: ResumeBodyFacts): Record<string, unknown> {
   const {
     candidateName,
     summary,
@@ -138,8 +138,8 @@ async function indexResume(pool: Pool, resumeId: string): Promise<void> {
 export interface PersistResumeInput {
   fileName: string;
   loaded: Extract<LoadedResume, { ok: true }>;
-  /** Full analysis, contact included (never the redacted client copy). */
-  analysis: ResumeAnalysis;
+  /** Extracted body, contact included (never the redacted client copy); a full analysis also fits. */
+  analysis: ResumeBodyFacts;
   now?: Date;
 }
 
