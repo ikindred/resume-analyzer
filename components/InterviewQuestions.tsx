@@ -13,9 +13,11 @@ type Question = {
 type Props = {
   analysis: ResumeAnalysis;
   criteria: HrCriteria;
+  /** Provider and model to use; omitted → the server default. */
+  selection?: { provider: string; model: string };
 };
 
-export function InterviewQuestions({ analysis, criteria }: Props) {
+export function InterviewQuestions({ analysis, criteria, selection }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [questions, setQuestions] = useState<Question[] | null>(null);
@@ -27,7 +29,7 @@ export function InterviewQuestions({ analysis, criteria }: Props) {
       const res = await fetch("/api/interview-questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ analysis, criteria }),
+        body: JSON.stringify({ analysis, criteria, ...selection }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {

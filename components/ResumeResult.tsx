@@ -77,9 +77,12 @@ function SectionTitle({
 export function ResumeResult({
   data,
   criteria,
+  selection,
 }: {
   data: ResumeAnalysis;
   criteria?: HrCriteria;
+  /** Provider and model chosen for this analysis; reused for the interview questions. */
+  selection?: { provider: string; model: string };
 }) {
   const badge = recommendationBadgeClass(data.recommendation);
   const verdict = interviewVerdict(data.recommendation);
@@ -544,7 +547,7 @@ export function ResumeResult({
 
       {criteria ? (
         <div className="border-t border-slate-200 bg-slate-100 px-6 py-8 dark:border-slate-700 dark:bg-slate-900/90 sm:px-10">
-          <InterviewQuestions analysis={data} criteria={criteria} />
+          <InterviewQuestions analysis={data} criteria={criteria} selection={selection} />
         </div>
       ) : null}
     </article>

@@ -4,6 +4,7 @@ import type { ResumeAnalysis } from "@/lib/analyzeResume";
 import { llmErrorResponse } from "@/lib/api/llmErrors";
 import { resolveSelection, type SelectionInput } from "@/lib/llm/selection";
 import { analyzeResume, screenResume } from "@/lib/screening/analyzeResumeText";
+import { applyVisionName } from "@/lib/screening/visionName";
 import type { HrCriteria } from "@/lib/hrCriteria";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import { MAX_RESUME_FILES, getScreeningConcurrency } from "@/lib/ingest/limits";
@@ -44,9 +45,10 @@ async function screenFile(
     }
     const options = { fileName: file.name, ...selection };
     // A resume stored from an earlier upload skips text extraction, OCR and the extract call.
-    const analysis = loaded.cached
+    const screened = loaded.cached
       ? await screenResume(fromStoredBody(loaded.cached), loaded.text, criteria, options)
       : await analyzeResume(loaded.text, criteria, options);
+    const analysis = await applyVisionName(loaded, screened);
     const record = await persistResume(pool, { fileName: file.name, loaded, analysis });
     return {
       ok: true,

@@ -76,6 +76,12 @@ export async function readResume(file: File): Promise<ReadResumeResult> {
   if (kind === "pdf" && extracted.pdfTextKind === "image-only") {
     const ocrText = (await transcribeScannedPdfVision(buffer))?.trim() ?? "";
     if (ocrText.length < MIN_OCR_CHARS) {
+      // "Image-only" also covers a short real text layer (< 500 chars). When OCR cannot beat
+      // it, a usable layer is better than rejecting a resume we can already read.
+      const layerText = extracted.text.trim();
+      if (layerText.length >= MIN_OCR_CHARS) {
+        return { ok: true, kind, buffer, text: layerText, ocr: false };
+      }
       return fail(
         400,
         "Could not extract text from this resume. Please upload a text-based PDF or a clearer scan.",

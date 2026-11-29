@@ -415,6 +415,7 @@ export default function Home() {
             {criteriaInputMode === "jd" ? (
               <JobDescriptionInput
                 disabled={busy}
+                selection={splitSelection(analysisModel)}
                 onExtracted={(next) => {
                   setCriteria(next);
                   setCriteriaInputMode("manual");
@@ -575,7 +576,11 @@ export default function Home() {
                   {singlePdfBusy ? "Building PDF…" : "AI Result"}
                 </button>
               </div>
-              <ResumeResult data={result} criteria={criteria} />
+              <ResumeResult
+                data={result}
+                criteria={criteria}
+                selection={splitSelection(analysisModel)}
+              />
             </div>
           )}
 

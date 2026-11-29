@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResumeAnalysis } from "@/lib/analyzeResume";
 
 vi.mock("@/lib/ingest/readResume", () => ({ readResume: vi.fn() }));
+vi.mock("@/lib/extractNameFromPdfVision", () => ({ extractNameFromPdfVision: vi.fn() }));
 vi.mock("@/lib/screening/analyzeResumeText", () => ({
   analyzeResume: vi.fn(),
   screenResume: vi.fn(),
@@ -14,6 +15,7 @@ vi.mock("@/lib/records/ingest", async (importOriginal) => ({
 
 import { POST } from "@/app/api/rank/route";
 import { analyzeResume, screenResume } from "@/lib/screening/analyzeResumeText";
+import { extractNameFromPdfVision } from "@/lib/extractNameFromPdfVision";
 import { readResume } from "@/lib/ingest/readResume";
 import { getRecordsPool, persistResume } from "@/lib/records/ingest";
 import type { RankApiResponse } from "@/lib/rankResult";
@@ -23,6 +25,7 @@ const analyze = vi.mocked(analyzeResume);
 const screen = vi.mocked(screenResume);
 const persist = vi.mocked(persistResume);
 const getPool = vi.mocked(getRecordsPool);
+const visionName = vi.mocked(extractNameFromPdfVision);
 
 /** rankScore = fitScore * 10 when there are no criteria ratings. */
 const fakeAnalysis = (fitScore: number) =>
@@ -57,6 +60,7 @@ beforeEach(() => {
     ocr: false,
   }));
   analyze.mockResolvedValue(fakeAnalysis(5));
+  visionName.mockResolvedValue("");
   getPool.mockReturnValue(null);
   persist.mockResolvedValue({
     persisted: true,
@@ -103,6 +107,29 @@ describe("POST /api/rank — consent and records", () => {
       resumeId: "res-1",
       deduped: false,
     });
+  });
+
+  it("merges the vision-read heading name, like /api/analyze, before persisting", async () => {
+    analyze.mockResolvedValue({ ...fakeAnalysis(5), candidateName: "Jane" });
+    visionName.mockResolvedValue("Jane Marie Doe");
+
+    const res = await POST(makeRequest(["a.pdf"]));
+    const body = (await res.json()) as RankApiResponse;
+
+    expect(body.candidates[0].analysis.candidateName).toBe("Jane Marie Doe");
+    expect(persist.mock.calls[0][1].analysis.candidateName).toBe("Jane Marie Doe");
+  });
+
+  it("does not read the PDF heading for OCR'd files", async () => {
+    read.mockResolvedValue({
+      ok: true,
+      kind: "pdf",
+      buffer: Buffer.from("x"),
+      text: "ocr text",
+      ocr: true,
+    });
+    await POST(makeRequest(["scan.pdf"]));
+    expect(visionName).not.toHaveBeenCalled();
   });
 
   it("still ranks when the record could not be saved", async () => {

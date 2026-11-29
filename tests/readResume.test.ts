@@ -93,6 +93,31 @@ describe("readResume extraction", () => {
   });
 
   it.each([null, "", "too short"])(
+    "uses a short real text layer when OCR returns %j",
+    async (ocrResult) => {
+      const layer = "z".repeat(300);
+      extract.mockResolvedValue({ text: `  ${layer}  `, pdfTextKind: "image-only" });
+      ocr.mockResolvedValue(ocrResult);
+      const r = await readResume(pdf("short-layer.pdf"));
+      expect(r).toMatchObject({ ok: true, ocr: false, text: layer });
+    },
+  );
+
+  it("prefers OCR over a short text layer when OCR succeeds", async () => {
+    extract.mockResolvedValue({ text: "z".repeat(300), pdfTextKind: "image-only" });
+    ocr.mockResolvedValue("y".repeat(200));
+    const r = await readResume(pdf("short-layer.pdf"));
+    expect(r).toMatchObject({ ok: true, ocr: true, text: "y".repeat(200) });
+  });
+
+  it("still fails when OCR fails and the text layer is itself too short", async () => {
+    extract.mockResolvedValue({ text: "z".repeat(50), pdfTextKind: "image-only" });
+    ocr.mockResolvedValue(null);
+    const r = await readResume(pdf("junk-layer.pdf"));
+    expect(r).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it.each([null, "", "too short"])(
     "fails when OCR returns %j",
     async (ocrResult) => {
       extract.mockResolvedValue({ text: "", pdfTextKind: "image-only" });

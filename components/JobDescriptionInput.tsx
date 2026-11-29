@@ -7,9 +7,11 @@ import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 type Props = {
   disabled?: boolean;
   onExtracted: (criteria: HrCriteria) => void;
+  /** Provider and model to use; omitted → the server default. */
+  selection?: { provider: string; model: string };
 };
 
-export function JobDescriptionInput({ disabled, onExtracted }: Props) {
+export function JobDescriptionInput({ disabled, onExtracted, selection }: Props) {
   const [jobDescription, setJobDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function JobDescriptionInput({ disabled, onExtracted }: Props) {
       const res = await fetch("/api/extract-criteria", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jobDescription }),
+        body: JSON.stringify({ jobDescription, ...selection }),
       });
 
       const data = await res.json().catch(() => ({}));

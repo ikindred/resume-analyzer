@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { llmErrorResponse } from "@/lib/api/llmErrors";
 import { resolveSelection } from "@/lib/llm/selection";
 import { analyzeResume, screenResume } from "@/lib/screening/analyzeResumeText";
-import { extractNameFromPdfVision } from "@/lib/extractNameFromPdfVision";
+import { applyVisionName } from "@/lib/screening/visionName";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import {
   fromStoredBody,
@@ -56,30 +56,13 @@ export async function POST(request: Request) {
     if (!loaded.ok) {
       return NextResponse.json({ error: loaded.error }, { status: loaded.status });
     }
-    const { kind, buffer, text: resumeText, ocr } = loaded;
-
-    // A cached resume already has its (merged) name stored, and no bytes left to inspect.
-    let visionName = "";
-    if (kind === "pdf" && !ocr && buffer) {
-      visionName = await extractNameFromPdfVision(buffer);
-    }
+    const resumeText = loaded.text;
 
     const options = { fileName: entry.name, ...requested };
-    const analysis = loaded.cached
+    const screened = loaded.cached
       ? await screenResume(fromStoredBody(loaded.cached), resumeText, criteria, options)
       : await analyzeResume(resumeText, criteria, options);
-
-    if (kind === "pdf" && visionName.trim()) {
-      const visionTrimmed = visionName.trim();
-      const visionTokens = visionTrimmed.split(/\s+/).filter(Boolean).length;
-      const extractedName = analysis.candidateName?.trim() ?? "";
-      const extractedTokens = extractedName.length
-        ? extractedName.split(/\s+/).filter(Boolean).length
-        : 0;
-      if (visionTokens > extractedTokens) {
-        analysis.candidateName = visionTrimmed;
-      }
-    }
+    const analysis = await applyVisionName(loaded, screened);
 
     // Persist after the name merge so the stored name matches what the recruiter sees.
     const record = await persistResume(pool, { fileName: entry.name, loaded, analysis });
