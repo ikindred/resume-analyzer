@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResumeAnalysis } from "@/lib/analyzeResume";
 
 vi.mock("@/lib/ingest/readResume", () => ({ readResume: vi.fn() }));
+vi.mock("@/lib/rag/embedResume", () => ({ embedResume: vi.fn() }));
 
 import { readResume } from "@/lib/ingest/readResume";
+import { embedResume } from "@/lib/rag/embedResume";
 import {
   fromStoredBody,
   loadOrReadResume,
@@ -16,6 +18,7 @@ import type { ResumeRow } from "@/lib/records/resumes";
 import { fakeDb, fakePool } from "./helpers/fakeDb";
 
 const read = vi.mocked(readResume);
+const embed = vi.mocked(embedResume);
 
 const pdf = (name = "jane.pdf", body = "resume bytes") =>
   new File([body], name, { type: "application/pdf" });
@@ -269,6 +272,65 @@ describe("persistResume", () => {
     expect(out).toEqual({ persisted: false, error: "Could not save applicant record." });
     expect(statements()).toContain("ROLLBACK");
     expect(statements()).not.toContain("COMMIT");
+  });
+
+  describe("embedding", () => {
+    const created = (call: { text: string }) =>
+      call.text.includes("INSERT INTO candidates")
+        ? [{ id: "cand-1", created: true }]
+        : call.text.includes("INSERT INTO resumes")
+          ? [{ id: "res-1", candidate_id: "cand-1", created: true }]
+          : [];
+
+    it("embeds a newly created resume once, after COMMIT", async () => {
+      const { pool, statements } = fakePool(created);
+      embed.mockImplementation(async () => {
+        expect(statements().at(-1)).toBe("COMMIT");
+        return { status: "embedded", chunks: 5, model: "m" };
+      });
+
+      const out = await persistResume(pool, { fileName: "j.pdf", loaded: fresh, analysis });
+
+      expect(out).toMatchObject({ persisted: true, resumeId: "res-1", deduped: false });
+      expect(embed).toHaveBeenCalledTimes(1);
+      expect(embed).toHaveBeenCalledWith(pool, "res-1");
+    });
+
+    it("does not embed a stored resume (same file uploaded again)", async () => {
+      const { pool } = fakePool();
+
+      await persistResume(pool, { fileName: "a.pdf", loaded: { ...fresh, cached: storedRow }, analysis });
+
+      expect(embed).not.toHaveBeenCalled();
+    });
+
+    it("does not embed when a parallel upload already created the resume", async () => {
+      const { pool } = fakePool((call) =>
+        call.text.includes("INSERT INTO resumes")
+          ? [{ id: "res-1", candidate_id: "cand-1", created: false }]
+          : call.text.includes("INSERT INTO candidates")
+            ? [{ id: "cand-2", created: true }]
+            : [],
+      );
+
+      await persistResume(pool, { fileName: "j.pdf", loaded: fresh, analysis });
+
+      expect(embed).not.toHaveBeenCalled();
+    });
+
+    it("keeps the record when embedding fails (logged, not thrown)", async () => {
+      const { pool } = fakePool(created);
+      embed.mockRejectedValue(new Error("openai down"));
+
+      const out = await persistResume(pool, { fileName: "j.pdf", loaded: fresh, analysis });
+
+      expect(out).toMatchObject({ persisted: true, resumeId: "res-1" });
+      expect(console.error).toHaveBeenCalledWith(
+        "[records] resume embedding failed",
+        "res-1",
+        expect.any(Error),
+      );
+    });
   });
 
   it("honours RETENTION_MONTHS", async () => {

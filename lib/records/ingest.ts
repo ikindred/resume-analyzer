@@ -3,6 +3,7 @@ import type { ResumeAnalysis, ResumeBodyFacts } from "@/lib/analyzeResume";
 import { getPool } from "@/lib/db";
 import { MAX_RESUME_BYTES } from "@/lib/ingest/limits";
 import { readResume } from "@/lib/ingest/readResume";
+import { embedResume } from "@/lib/rag/embedResume";
 import { extendCandidateRetention, upsertCandidate } from "@/lib/records/candidates";
 import { withTransaction, type Queryable } from "@/lib/records/db";
 import { sha256Hex } from "@/lib/records/identity";
@@ -122,6 +123,18 @@ export function fromStoredBody(row: ResumeRow): ResumeBodyFacts {
   return { ...row.extracted, contactInfo: { ...EMPTY_CONTACT } } as unknown as ResumeBodyFacts;
 }
 
+/**
+ * Embedding is best-effort, like the records write: a failure is logged and leaves
+ * `resumes.embedding_model` NULL, which `npm run reindex -- --missing` heals. Never throws.
+ */
+async function indexResume(pool: Pool, resumeId: string): Promise<void> {
+  try {
+    await embedResume(pool, resumeId);
+  } catch (err) {
+    console.error("[records] resume embedding failed", resumeId, err);
+  }
+}
+
 export interface PersistResumeInput {
   fileName: string;
   loaded: Extract<LoadedResume, { ok: true }>;
@@ -146,7 +159,7 @@ export async function persistResume(
   const { loaded, analysis } = input;
 
   try {
-    return await withTransaction(pool, async (db) => {
+    const record = await withTransaction(pool, async (db) => {
       if (loaded.cached) {
         await extendCandidateRetention(db, loaded.cached.candidateId, now, retain);
         return {
@@ -181,6 +194,9 @@ export async function persistResume(
         deduped: !resume.created,
       };
     });
+    // Only the upload that created the row embeds it (one winner per sha256), after COMMIT.
+    if (!record.deduped) await indexResume(pool, record.resumeId);
+    return record;
   } catch (err) {
     console.error("[records] persist failed", input.fileName, err);
     return { persisted: false, error: "Could not save applicant record." };

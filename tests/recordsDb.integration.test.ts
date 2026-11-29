@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { renderMigration } from "../scripts/renderMigration.mjs";
 import { backfillLegacy } from "@/lib/records/backfill";
 import { upsertApplication, updateApplication } from "@/lib/records/applications";
 import { upsertCandidate } from "@/lib/records/candidates";
@@ -39,7 +40,7 @@ describe.skipIf(!url)("applicant records (real Postgres)", () => {
 
     const dir = path.join(process.cwd(), "migrations");
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
-      await pool.query(fs.readFileSync(path.join(dir, file), "utf8"));
+      await pool.query(renderMigration(fs.readFileSync(path.join(dir, file), "utf8"), process.env));
     }
   });
 

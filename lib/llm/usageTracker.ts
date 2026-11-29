@@ -16,7 +16,8 @@ export type LlmOperation =
 
 export interface UsageContext {
   operation: LlmOperation;
-  provider: ProviderId;
+  /** Chat providers, plus embedding-only vendors that are not in the chat allowlist. */
+  provider: ProviderId | "voyage";
   model: string;
   runId?: string;
   applicationId?: string;
@@ -90,36 +91,50 @@ export class UsageTracker extends BaseCallbackHandler {
       }
       const started = this.startedAt.get(runId);
       this.startedAt.delete(runId);
-      const latencyMs = started === undefined ? null : Date.now() - started;
-
-      const price = await getPrice(this.context.model);
-      if (!price && !warnedUnpriced.has(this.context.model)) {
-        warnedUnpriced.add(this.context.model);
-        console.warn(`[llm-usage] no model_pricing row for ${this.context.model}; cost_usd left NULL`);
-      }
-      const cost = price ? computeCostUsd(usage, price) : null;
-
-      await getPool().query(
-        `INSERT INTO llm_usage
-           (run_id, application_id, operation, provider, model, input_tokens, output_tokens,
-            cached_input_tokens, cache_write_input_tokens, cost_usd, latency_ms)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [
-          this.context.runId ?? null,
-          this.context.applicationId ?? null,
-          this.context.operation,
-          this.context.provider,
-          this.context.model,
-          usage.inputTokens,
-          usage.outputTokens,
-          usage.cacheReadTokens,
-          usage.cacheWriteTokens,
-          cost,
-          latencyMs,
-        ],
-      );
+      await recordUsage(this.context, usage, started === undefined ? null : Date.now() - started);
     } catch (err) {
       console.warn("[llm-usage] failed to record usage", err);
     }
+  }
+}
+
+/**
+ * Prices one call and inserts its `llm_usage` row. Shared by the chat callback and by
+ * `embedTexts` (embeddings fire no chat callbacks). Never throws: a ledger failure is logged.
+ */
+export async function recordUsage(
+  context: UsageContext,
+  usage: TokenUsage,
+  latencyMs: number | null,
+): Promise<void> {
+  try {
+    const price = await getPrice(context.model);
+    if (!price && !warnedUnpriced.has(context.model)) {
+      warnedUnpriced.add(context.model);
+      console.warn(`[llm-usage] no model_pricing row for ${context.model}; cost_usd left NULL`);
+    }
+    const cost = price ? computeCostUsd(usage, price) : null;
+
+    await getPool().query(
+      `INSERT INTO llm_usage
+         (run_id, application_id, operation, provider, model, input_tokens, output_tokens,
+          cached_input_tokens, cache_write_input_tokens, cost_usd, latency_ms)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        context.runId ?? null,
+        context.applicationId ?? null,
+        context.operation,
+        context.provider,
+        context.model,
+        usage.inputTokens,
+        usage.outputTokens,
+        usage.cacheReadTokens,
+        usage.cacheWriteTokens,
+        cost,
+        latencyMs,
+      ],
+    );
+  } catch (err) {
+    console.warn("[llm-usage] failed to record usage", err);
   }
 }

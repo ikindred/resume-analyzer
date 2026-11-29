@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { HrCriteria } from "@/lib/hrCriteria";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import { getPool } from "@/lib/db";
+import { saveJobRequirements } from "@/lib/rag/jobRequirements";
 
 export const runtime = "nodejs";
 
@@ -55,7 +56,15 @@ export async function POST(request: Request) {
       [title || null, jobDescription, criteria],
     );
 
-    return NextResponse.json({ id: saved.rows[0]?.id });
+    const id = saved.rows[0]?.id;
+    if (id) {
+      // Best-effort: the job is saved either way; `npm run reindex` backfills missing rows.
+      await saveJobRequirements(pool, id, criteria).catch((err) =>
+        console.error("[jds][post] requirements failed", err),
+      );
+    }
+
+    return NextResponse.json({ id });
   } catch (err) {
     console.error("[jds][post]", err);
     return NextResponse.json(
