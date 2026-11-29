@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
-import { analyzeResume } from "@/lib/analyzeResume";
+import { llmErrorResponse } from "@/lib/api/llmErrors";
+import { resolveSelection } from "@/lib/llm/selection";
+import { analyzeResume, screenResume } from "@/lib/screening/analyzeResumeText";
 import { extractNameFromPdfVision } from "@/lib/extractNameFromPdfVision";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
-import { readResume } from "@/lib/ingest/readResume";
+import {
+  fromStoredBody,
+  getRecordsPool,
+  loadOrReadResume,
+  persistResume,
+} from "@/lib/records/ingest";
+import { redactContactForClient } from "@/lib/records/mask";
 
 export const runtime = "nodejs";
 
@@ -16,9 +24,22 @@ export async function POST(request: Request) {
         : null,
     );
 
+    const providerField = formData.get("provider");
     const modelField = formData.get("model");
-    const requestedModel =
-      typeof modelField === "string" ? modelField : undefined;
+    const requested = {
+      provider: typeof providerField === "string" ? providerField : undefined,
+      model: typeof modelField === "string" ? modelField : undefined,
+    };
+    // Reject a bad provider/model (400) before reading or OCR-ing the file.
+    resolveSelection(requested, "extract");
+
+    // RA 10173: applicant data is stored, so the recruiter must confirm consent first.
+    if (formData.get("consent") !== "true") {
+      return NextResponse.json(
+        { error: "Confirm that applicants agreed to data processing before uploading." },
+        { status: 400 },
+      );
+    }
 
     if (!(entry instanceof File)) {
       return NextResponse.json(
@@ -30,21 +51,23 @@ export async function POST(request: Request) {
       );
     }
 
-    const read = await readResume(entry);
-    if (!read.ok) {
-      return NextResponse.json({ error: read.error }, { status: read.status });
+    const pool = getRecordsPool();
+    const loaded = await loadOrReadResume(entry, pool);
+    if (!loaded.ok) {
+      return NextResponse.json({ error: loaded.error }, { status: loaded.status });
     }
-    const { kind, buffer, text: resumeText, ocr } = read;
+    const { kind, buffer, text: resumeText, ocr } = loaded;
 
+    // A cached resume already has its (merged) name stored, and no bytes left to inspect.
     let visionName = "";
-    if (kind === "pdf" && !ocr) {
+    if (kind === "pdf" && !ocr && buffer) {
       visionName = await extractNameFromPdfVision(buffer);
     }
 
-    const analysis = await analyzeResume(resumeText, criteria, {
-      fileName: entry.name,
-      model: requestedModel,
-    });
+    const options = { fileName: entry.name, ...requested };
+    const analysis = loaded.cached
+      ? await screenResume(fromStoredBody(loaded.cached), resumeText, criteria, options)
+      : await analyzeResume(resumeText, criteria, options);
 
     if (kind === "pdf" && visionName.trim()) {
       const visionTrimmed = visionName.trim();
@@ -58,39 +81,20 @@ export async function POST(request: Request) {
       }
     }
 
+    // Persist after the name merge so the stored name matches what the recruiter sees.
+    const record = await persistResume(pool, { fileName: entry.name, loaded, analysis });
+
     return NextResponse.json({
-      analysis,
+      analysis: redactContactForClient(analysis),
       extractedText: resumeText,
+      record,
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "An unexpected error occurred";
-
-    if (
-      message.includes("OPENAI_API_KEY") ||
-      message.includes("not configured")
-    ) {
-      return NextResponse.json(
-        { error: "Resume analysis is not configured on the server." },
-        { status: 500 },
-      );
-    }
-
-    if (
-      message.includes("Analysis must") ||
-      message.includes("Missing or invalid") ||
-      message.includes("Invalid recommendation") ||
-      message.includes("fitScore") ||
-      message.includes("Model returned invalid JSON") ||
-      message.includes("Empty response from model") ||
-      message.includes("(extraction)") ||
-      message.includes("(screening)")
-    ) {
-      return NextResponse.json(
-        { error: "Could not parse AI response. Please try again." },
-        { status: 502 },
-      );
-    }
+    const mapped = llmErrorResponse(
+      err,
+      "Resume analysis is not configured on the server.",
+    );
+    if (mapped) return mapped;
 
     console.error("[analyze]", err);
     return NextResponse.json(

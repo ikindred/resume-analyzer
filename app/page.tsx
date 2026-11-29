@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ConsentCheckbox } from "@/components/ConsentCheckbox";
 import { HrCriteriaForm } from "@/components/HrCriteriaForm";
 import { JobDescriptionInput } from "@/components/JobDescriptionInput";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
@@ -16,12 +17,27 @@ import {
   downloadSingleResumePdf,
 } from "@/lib/pdfReport";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import {
-  ANALYSIS_MODEL_OPTIONS,
-  DEFAULT_ANALYSIS_MODEL,
-} from "@/lib/analyzeModels";
+import { PROVIDERS, isAllowedModel, isProviderId } from "@/lib/llm/providers";
 
-const ANALYSIS_MODEL_STORAGE_KEY = "resumeiq-analysis-model";
+/** Picker value is "provider:model"; split before sending as two form fields. */
+const DEFAULT_ANALYSIS_SELECTION = "openai:gpt-4o-mini";
+const ANALYSIS_MODEL_STORAGE_KEY = "resumeiq-analysis-selection";
+
+function splitSelection(value: string): { provider: string; model: string } {
+  const i = value.indexOf(":");
+  return { provider: value.slice(0, i), model: value.slice(i + 1) };
+}
+
+function isKnownSelection(value: string): boolean {
+  const { provider, model } = splitSelection(value);
+  return isProviderId(provider) && isAllowedModel(provider, model);
+}
+
+function appendSelection(formData: FormData, value: string): void {
+  const { provider, model } = splitSelection(value);
+  formData.append("provider", provider);
+  formData.append("model", model);
+}
 
 type Mode = "single" | "batch";
 type CriteriaInputMode = "manual" | "jd";
@@ -49,7 +65,8 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ResumeAnalysis | null>(null);
   const [rankResult, setRankResult] = useState<RankApiResponse | null>(null);
-  const [analysisModel, setAnalysisModel] = useState(DEFAULT_ANALYSIS_MODEL);
+  const [analysisModel, setAnalysisModel] = useState(DEFAULT_ANALYSIS_SELECTION);
+  const [consent, setConsent] = useState(false);
 
   const onFileSelect = useCallback((f: File | null, hint: string | null) => {
     setFile(f);
@@ -117,10 +134,7 @@ export default function Home() {
   useEffect(() => {
     try {
       const v = localStorage.getItem(ANALYSIS_MODEL_STORAGE_KEY);
-      if (
-        v &&
-        ANALYSIS_MODEL_OPTIONS.some((m) => m.id === v)
-      ) {
+      if (v && isKnownSelection(v)) {
         setAnalysisModel(v);
       }
     } catch {
@@ -181,7 +195,8 @@ export default function Home() {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("criteria", criteriaJson);
-    formData.append("model", analysisModel);
+    formData.append("consent", "true");
+    appendSelection(formData, analysisModel);
 
     try {
       const res = await fetch("/api/analyze", {
@@ -223,7 +238,8 @@ export default function Home() {
     const formData = new FormData();
     batchFiles.forEach((f) => formData.append("files", f));
     formData.append("criteria", criteriaJson);
-    formData.append("model", analysisModel);
+    formData.append("consent", "true");
+    appendSelection(formData, analysisModel);
 
     try {
       const res = await fetch("/api/rank", {
@@ -273,8 +289,8 @@ export default function Home() {
   const hint = uploadHint || error;
 
   const busy = loading;
-  const canRunSingle = mode === "single" && file && !busy;
-  const canRunBatch = mode === "batch" && batchFiles.length > 0 && !busy;
+  const canRunSingle = mode === "single" && file && consent && !busy;
+  const canRunBatch = mode === "batch" && batchFiles.length > 0 && consent && !busy;
   const pdfDownloadBusy = singlePdfBusy || formattedResumeBusy;
   const canDownloadSinglePdf =
     mode === "single" && !!result && !busy && !pdfDownloadBusy;
@@ -462,10 +478,14 @@ export default function Home() {
               disabled={busy}
               className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-navy-950/40 dark:text-slate-200"
             >
-              {ANALYSIS_MODEL_OPTIONS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
+              {Object.entries(PROVIDERS).map(([providerId, provider]) => (
+                <optgroup key={providerId} label={provider.label}>
+                  {provider.models.map((m) => (
+                    <option key={m.id} value={`${providerId}:${m.id}`}>
+                      {m.label} — {m.note}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>
@@ -483,6 +503,8 @@ export default function Home() {
               loading={busy}
             />
           )}
+
+          <ConsentCheckbox checked={consent} onChange={setConsent} disabled={busy} />
 
           {hint && (
             <div

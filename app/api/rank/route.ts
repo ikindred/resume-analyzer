@@ -1,40 +1,59 @@
 import pLimit from "p-limit";
 import { NextResponse } from "next/server";
-import { analyzeResume } from "@/lib/analyzeResume";
 import type { ResumeAnalysis } from "@/lib/analyzeResume";
+import { llmErrorResponse } from "@/lib/api/llmErrors";
+import { resolveSelection, type SelectionInput } from "@/lib/llm/selection";
+import { analyzeResume, screenResume } from "@/lib/screening/analyzeResumeText";
 import type { HrCriteria } from "@/lib/hrCriteria";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import { MAX_RESUME_FILES, getScreeningConcurrency } from "@/lib/ingest/limits";
-import { readResume } from "@/lib/ingest/readResume";
+import {
+  fromStoredBody,
+  getRecordsPool,
+  loadOrReadResume,
+  persistResume,
+} from "@/lib/records/ingest";
+import { redactContactForClient } from "@/lib/records/mask";
 import { computeRankScore } from "@/lib/rankingScore";
-import type { RankedCandidate } from "@/lib/rankResult";
+import type { RankedCandidate, RecordInfo } from "@/lib/rankResult";
+import type { Pool } from "pg";
 
 export const runtime = "nodejs";
 
 type Screened =
-  | { ok: true; fileName: string; analysis: ResumeAnalysis; rankScore: number }
+  | {
+      ok: true;
+      fileName: string;
+      analysis: ResumeAnalysis;
+      rankScore: number;
+      record: RecordInfo;
+    }
   | { ok: false; fileName: string; error: string };
 
 /** Never throws: one bad file must not sink the whole batch. */
 async function screenFile(
   file: File,
   criteria: HrCriteria,
-  model: string | undefined,
+  selection: SelectionInput,
+  pool: Pool | null,
 ): Promise<Screened> {
   try {
-    const read = await readResume(file);
-    if (!read.ok) {
-      return { ok: false, fileName: file.name, error: read.error };
+    const loaded = await loadOrReadResume(file, pool);
+    if (!loaded.ok) {
+      return { ok: false, fileName: file.name, error: loaded.error };
     }
-    const analysis = await analyzeResume(read.text, criteria, {
-      fileName: file.name,
-      model,
-    });
+    const options = { fileName: file.name, ...selection };
+    // A resume stored from an earlier upload skips text extraction, OCR and the extract call.
+    const analysis = loaded.cached
+      ? await screenResume(fromStoredBody(loaded.cached), loaded.text, criteria, options)
+      : await analyzeResume(loaded.text, criteria, options);
+    const record = await persistResume(pool, { fileName: file.name, loaded, analysis });
     return {
       ok: true,
       fileName: file.name,
       analysis,
       rankScore: computeRankScore(analysis),
+      record,
     };
   } catch (e) {
     console.error("[rank] file failed", file.name, e);
@@ -55,9 +74,22 @@ export async function POST(request: Request) {
         : null,
     );
 
+    const providerField = formData.get("provider");
     const modelField = formData.get("model");
-    const requestedModel =
-      typeof modelField === "string" ? modelField : undefined;
+    const requested: SelectionInput = {
+      provider: typeof providerField === "string" ? providerField : undefined,
+      model: typeof modelField === "string" ? modelField : undefined,
+    };
+    // Reject a bad provider/model (400) once, before any file is read.
+    resolveSelection(requested, "extract");
+
+    // RA 10173: applicant data is stored, so the recruiter must confirm consent first.
+    if (formData.get("consent") !== "true") {
+      return NextResponse.json(
+        { error: "Confirm that applicants agreed to data processing before uploading." },
+        { status: 400 },
+      );
+    }
 
     const files = formData.getAll("files").filter((f): f is File => f instanceof File);
 
@@ -75,9 +107,10 @@ export async function POST(request: Request) {
       );
     }
 
+    const pool = getRecordsPool();
     const limit = pLimit(getScreeningConcurrency());
     const results = await Promise.all(
-      files.map((file) => limit(() => screenFile(file, criteria, requestedModel))),
+      files.map((file) => limit(() => screenFile(file, criteria, requested, pool))),
     );
 
     // Promise.all keeps upload order and sort is stable, so ties rank by upload order.
@@ -89,7 +122,8 @@ export async function POST(request: Request) {
       rank: i + 1,
       fileName: r.fileName,
       rankScore: r.rankScore,
-      analysis: r.analysis,
+      analysis: redactContactForClient(r.analysis),
+      record: r.record,
     }));
 
     const failed = results
@@ -98,18 +132,11 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ criteria, candidates, failed });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "An unexpected error occurred";
-
-    if (
-      message.includes("OPENAI_API_KEY") ||
-      message.includes("not configured")
-    ) {
-      return NextResponse.json(
-        { error: "Resume analysis is not configured on the server." },
-        { status: 500 },
-      );
-    }
+    const mapped = llmErrorResponse(
+      err,
+      "Resume analysis is not configured on the server.",
+    );
+    if (mapped) return mapped;
 
     console.error("[rank]", err);
     return NextResponse.json(

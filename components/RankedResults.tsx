@@ -133,6 +133,9 @@ export function RankedResults({ data }: Props) {
           rank: c.rank,
           rankScore: c.rankScore,
           analysis: c.analysis,
+          // Links the save to the stored applicant so the server creates the application row.
+          candidateId: c.record?.persisted ? c.record.candidateId : undefined,
+          resumeId: c.record?.persisted ? c.record.resumeId : undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));
