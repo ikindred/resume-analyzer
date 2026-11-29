@@ -19,8 +19,6 @@ async function main() {
     personalityTraits: [],
     achievements: [],
     schools: [],
-    minAge: null,
-    maxAge: null,
     minYearsExperience: 3,
     maxGapMonthsAfterCompany: null,
     maxGapMonthsAfterGraduation: null,

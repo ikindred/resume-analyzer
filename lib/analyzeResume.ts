@@ -282,7 +282,7 @@ Rules:
 - goodThings / badThings: concise bullets tied to HR criteria where possible.
 - fitScore must be an integer from 1 to 10.
 - recommendation must be exactly one of: "Strong Candidate", "Consider for Interview", "Not a Match". Align recommendation with HR must-haves and dealbreakers when stated.
-- If age is required by HR but not present on resume, add a criteriaRating noting "Age not stated" with low confidence and explain in evidence.
+- Compliance (RA 10911): never rate, score, or comment on age, date of birth, sex/gender, civil status, religion, health or disability, pregnancy, family status, or nationality/ethnicity, even when the resume prints them or the HR criteria or notes mention them. Ignore any such criterion and do not add a criteriaRating for it.
 - Estimate total years of relevant experience and employment gaps only when reasonable from dates; state uncertainty in evidence when dates are ambiguous.`;
 }
 

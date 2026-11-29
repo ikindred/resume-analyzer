@@ -1,17 +1,50 @@
+import pLimit from "p-limit";
 import { NextResponse } from "next/server";
 import { analyzeResume } from "@/lib/analyzeResume";
 import type { ResumeAnalysis } from "@/lib/analyzeResume";
-import { extractResumeText } from "@/lib/extractResumeText";
 import type { HrCriteria } from "@/lib/hrCriteria";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
+import { MAX_RESUME_FILES, getScreeningConcurrency } from "@/lib/ingest/limits";
+import { readResume } from "@/lib/ingest/readResume";
 import { computeRankScore } from "@/lib/rankingScore";
 import type { RankedCandidate } from "@/lib/rankResult";
-import { getResumeFileKind } from "@/lib/resumeFileFormats";
 
 export const runtime = "nodejs";
 
-const MAX_BYTES = 5 * 1024 * 1024;
-const MAX_FILES = 10;
+type Screened =
+  | { ok: true; fileName: string; analysis: ResumeAnalysis; rankScore: number }
+  | { ok: false; fileName: string; error: string };
+
+/** Never throws: one bad file must not sink the whole batch. */
+async function screenFile(
+  file: File,
+  criteria: HrCriteria,
+  model: string | undefined,
+): Promise<Screened> {
+  try {
+    const read = await readResume(file);
+    if (!read.ok) {
+      return { ok: false, fileName: file.name, error: read.error };
+    }
+    const analysis = await analyzeResume(read.text, criteria, {
+      fileName: file.name,
+      model,
+    });
+    return {
+      ok: true,
+      fileName: file.name,
+      analysis,
+      rankScore: computeRankScore(analysis),
+    };
+  } catch (e) {
+    console.error("[rank] file failed", file.name, e);
+    return {
+      ok: false,
+      fileName: file.name,
+      error: e instanceof Error ? e.message : "Analysis failed for this file.",
+    };
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -35,86 +68,22 @@ export async function POST(request: Request) {
       );
     }
 
-    if (files.length > MAX_FILES) {
+    if (files.length > MAX_RESUME_FILES) {
       return NextResponse.json(
-        { error: `You can upload at most ${MAX_FILES} resumes at once.` },
+        { error: `You can upload at most ${MAX_RESUME_FILES} resumes at once.` },
         { status: 400 },
       );
     }
 
-    const results: Array<{
-      fileName: string;
-      analysis: ResumeAnalysis;
-      rankScore: number;
-      error?: string;
-    }> = [];
+    const limit = pLimit(getScreeningConcurrency());
+    const results = await Promise.all(
+      files.map((file) => limit(() => screenFile(file, criteria, requestedModel))),
+    );
 
-    for (const file of files) {
-      const kind = getResumeFileKind(file);
-      if (!kind) {
-        results.push({
-          fileName: file.name,
-          analysis: {} as ResumeAnalysis,
-          rankScore: 0,
-          error:
-            "Invalid file type. Only PDF or .docx.",
-        });
-        continue;
-      }
-
-      if (file.size > MAX_BYTES) {
-        results.push({
-          fileName: file.name,
-          analysis: {} as ResumeAnalysis,
-          rankScore: 0,
-          error: "File exceeds 5MB.",
-        });
-        continue;
-      }
-
-      const buffer = Buffer.from(await file.arrayBuffer());
-      const extracted = await extractResumeText(kind, buffer);
-
-      if ("error" in extracted) {
-        let msg = "Could not read this file.";
-        if (extracted.error.kind === "password_pdf") {
-          msg = "PDF is password-protected.";
-        } else if (extracted.error.kind === "empty_pdf" || extracted.error.kind === "empty_docx") {
-          msg = "No extractable text.";
-        } else if (extracted.error.kind === "bad_docx") {
-          msg = "Invalid or corrupted .docx.";
-        }
-        results.push({
-          fileName: file.name,
-          analysis: {} as ResumeAnalysis,
-          rankScore: 0,
-          error: msg,
-        });
-        continue;
-      }
-
-      try {
-        const analysis = await analyzeResume(extracted.text, criteria, {
-          fileName: file.name,
-          model: requestedModel,
-        });
-        const rankScore = computeRankScore(analysis);
-        results.push({ fileName: file.name, analysis, rankScore });
-      } catch (e) {
-        results.push({
-          fileName: file.name,
-          analysis: {} as ResumeAnalysis,
-          rankScore: 0,
-          error:
-            e instanceof Error ? e.message : "Analysis failed for this file.",
-        });
-      }
-    }
-
-    const ok = results.filter((r) => !r.error);
-    const failed = results.filter((r) => r.error);
-
-    const sorted = [...ok].sort((a, b) => b.rankScore - a.rankScore);
+    // Promise.all keeps upload order and sort is stable, so ties rank by upload order.
+    const sorted = results
+      .filter((r): r is Extract<Screened, { ok: true }> => r.ok)
+      .sort((a, b) => b.rankScore - a.rankScore);
 
     const candidates: RankedCandidate[] = sorted.map((r, i) => ({
       rank: i + 1,
@@ -123,11 +92,11 @@ export async function POST(request: Request) {
       analysis: r.analysis,
     }));
 
-    return NextResponse.json({
-      criteria,
-      candidates,
-      failed: failed.map((f) => ({ fileName: f.fileName, error: f.error })),
-    });
+    const failed = results
+      .filter((r): r is Extract<Screened, { ok: false }> => !r.ok)
+      .map((r) => ({ fileName: r.fileName, error: r.error }));
+
+    return NextResponse.json({ criteria, candidates, failed });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "An unexpected error occurred";

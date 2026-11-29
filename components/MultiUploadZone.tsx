@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import { MAX_RESUME_BYTES, MAX_RESUME_FILES } from "@/lib/ingest/limits";
 import { getResumeFileKind } from "@/lib/resumeFileFormats";
 
-const MAX_BYTES = 5 * 1024 * 1024;
-export const MAX_RESUME_FILES = 10;
+const MAX_BYTES = MAX_RESUME_BYTES;
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

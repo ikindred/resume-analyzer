@@ -133,21 +133,7 @@ export function HrCriteriaForm({ value, onChange, disabled }: Props) {
         />
       </div>
 
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <NumField
-          label="Min age"
-          value={value.minAge}
-          onChange={(n) => onChange({ ...value, minAge: n })}
-          disabled={disabled}
-          min={16}
-        />
-        <NumField
-          label="Max age"
-          value={value.maxAge}
-          onChange={(n) => onChange({ ...value, maxAge: n })}
-          disabled={disabled}
-          min={16}
-        />
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <NumField
           label="Min years experience"
           value={value.minYearsExperience}

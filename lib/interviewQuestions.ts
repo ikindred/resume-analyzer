@@ -16,7 +16,7 @@ export type InterviewQuestionsResponse = {
 const MAX_JSON_CHARS = 40_000;
 
 function buildSystemPrompt(): string {
-  return `You are an expert recruiter and hiring manager. Generate interview questions tailored to the candidate and the HR screening criteria.\n\nReturn ONLY valid JSON.\n\nThe JSON must match this exact shape:\n{\n  \"questions\": [\n    {\n      \"topic\": \"string (e.g. React, System design, Ownership)\",\n      \"question\": \"string\",\n      \"why\": \"string (what this validates, tied to resume evidence or missing evidence)\"\n    }\n  ]\n}\n\nRules:\n- Create 8-12 questions.\n- Prefer questions that validate must-have skills and clarify risks/gaps.\n- Include at least 2 questions that probe impact/ownership with concrete examples.\n- Avoid discriminatory or sensitive topics (age, family status, etc.).\n- Keep questions concise and actionable.`;
+  return `You are an expert recruiter and hiring manager. Generate interview questions tailored to the candidate and the HR screening criteria.\n\nReturn ONLY valid JSON.\n\nThe JSON must match this exact shape:\n{\n  \"questions\": [\n    {\n      \"topic\": \"string (e.g. React, System design, Ownership)\",\n      \"question\": \"string\",\n      \"why\": \"string (what this validates, tied to resume evidence or missing evidence)\"\n    }\n  ]\n}\n\nRules:\n- Create 8-12 questions.\n- Prefer questions that validate must-have skills and clarify risks/gaps.\n- Include at least 2 questions that probe impact/ownership with concrete examples.\n- Never ask about or hint at age, sex/gender, civil or family status, religion, health or disability, pregnancy, or nationality/ethnicity.\n- Keep questions concise and actionable.`;
 }
 
 function isString(v: unknown): v is string {

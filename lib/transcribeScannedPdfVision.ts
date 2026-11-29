@@ -46,7 +46,7 @@ export async function transcribeScannedPdfVision(
     const openai = new OpenAI({ apiKey: key });
 
     // Full OCR fallback: ~1020 tokens/page at detail:high (~$0.001/page)
-    // Only runs when pdf-parse returns < 100 chars (image-only PDF)
+    // Only runs for image-only PDFs (text layer < 500 chars, see classifyResumeText)
     const completion = await openai.chat.completions.create({
       model: OCR_MODEL,
       max_tokens: 16000,

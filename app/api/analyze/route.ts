@@ -1,14 +1,10 @@
 import { NextResponse } from "next/server";
 import { analyzeResume } from "@/lib/analyzeResume";
 import { extractNameFromPdfVision } from "@/lib/extractNameFromPdfVision";
-import { extractResumeText } from "@/lib/extractResumeText";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
-import { getResumeFileKind } from "@/lib/resumeFileFormats";
-import { transcribeScannedPdfVision } from "@/lib/transcribeScannedPdfVision";
+import { readResume } from "@/lib/ingest/readResume";
 
 export const runtime = "nodejs";
-
-const MAX_BYTES = 5 * 1024 * 1024;
 
 export async function POST(request: Request) {
   try {
@@ -34,90 +30,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const kind = getResumeFileKind(entry);
-    if (!kind) {
-      return NextResponse.json(
-        {
-          error:
-            "Invalid file type. Upload a PDF or Word document (.docx). Legacy .doc is not supported—save as .docx or PDF and try again.",
-        },
-        { status: 400 },
-      );
+    const read = await readResume(entry);
+    if (!read.ok) {
+      return NextResponse.json({ error: read.error }, { status: read.status });
     }
-
-    if (entry.size > MAX_BYTES) {
-      return NextResponse.json(
-        { error: "File is too large. Maximum size is 5MB." },
-        { status: 413 },
-      );
-    }
-
-    const buffer = Buffer.from(await entry.arrayBuffer());
-    const extracted = await extractResumeText(kind, buffer, {
-      preserveEmptyPdfForOcr: kind === "pdf",
-    });
-
-    if ("error" in extracted) {
-      switch (extracted.error.kind) {
-        case "password_pdf":
-          return NextResponse.json(
-            {
-              error:
-                "This PDF is password-protected. Remove the password and try again.",
-            },
-            { status: 400 },
-          );
-        case "empty_pdf":
-          return NextResponse.json(
-            {
-              error:
-                "Could not extract text from this PDF. It may be empty, scanned, or image-only.",
-            },
-            { status: 400 },
-          );
-        case "bad_docx":
-          return NextResponse.json(
-            {
-              error:
-                "Could not read this Word file. It may be corrupted or not a valid .docx.",
-            },
-            { status: 400 },
-          );
-        case "empty_docx":
-          return NextResponse.json(
-            {
-              error:
-                "Could not extract text from this document. It may be empty.",
-            },
-            { status: 400 },
-          );
-      }
-    }
-
-    let resumeText = extracted.text;
-    let extractedTextForClient = extracted.text;
-
-    if (
-      kind === "pdf" &&
-      extracted.pdfTextKind === "image-only"
-    ) {
-      const ocrText = await transcribeScannedPdfVision(buffer);
-      const ocrTrimmed = ocrText?.trim() ?? "";
-      if (ocrTrimmed.length < 100) {
-        return NextResponse.json(
-          {
-            error:
-              "Could not extract text from this resume. Please upload a text-based PDF or a clearer scan.",
-          },
-          { status: 400 },
-        );
-      }
-      resumeText = ocrTrimmed;
-      extractedTextForClient = ocrTrimmed;
-    }
+    const { kind, buffer, text: resumeText, ocr } = read;
 
     let visionName = "";
-    if (kind === "pdf" && extracted.pdfTextKind !== "image-only") {
+    if (kind === "pdf" && !ocr) {
       visionName = await extractNameFromPdfVision(buffer);
     }
 
@@ -140,7 +60,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       analysis,
-      extractedText: extractedTextForClient,
+      extractedText: resumeText,
     });
   } catch (err) {
     const message =
