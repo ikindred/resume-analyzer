@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Talent pool search</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#F4F6F9}
+a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#0B1B2E;background:#F4F6F9">
+
+<nav aria-label="Main" style="flex:1 1 220px;max-width:260px;background:#0B1B2E;color:#C9D4E3;padding:24px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;align-items:center;gap:10px;padding:0 8px">
+<div style="width:32px;height:32px;border-radius:8px;background:#14B8A6;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk';font-weight:700;color:#0B1B2E">iQ</div>
+<div style="font-family:'Space Grotesk';font-weight:700;font-size:18px;color:#fff">ResumeIQ</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:14px">
+<a href="Main.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Jobs</a>
+<a href="TalentPool.dc.html" style="padding:10px 12px;border-radius:8px;background:#16304D;color:#fff;font-weight:600">Talent pool</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">New screening</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Settings</a>
+</div>
+</nav>
+
+<main style="flex:999 1 560px;min-width:0;padding:28px 36px 48px;box-sizing:border-box;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-end">
+<div><h1 style="margin:0;font-family:'Space Grotesk';font-size:28px;font-weight:700">Talent pool</h1>
+<div style="font-size:14px;color:#5B6B7F;margin-top:4px">Every applicant you've screened, searchable by meaning and keyword</div></div>
+<div style="font-size:13px;color:#5B6B7F">[N] candidates · [N] resumes indexed</div>
+</div>
+
+<form style="display:flex;gap:10px;flex-wrap:wrap" onSubmit="{{noop}}">
+<label for="q" style="position:absolute;left:-9999px">Search the talent pool</label>
+<input id="q" value="React developers who have shipped payments features" style="flex:1 1 360px;box-sizing:border-box;height:52px;padding:0 16px;border:1px solid #C3CDD9;border-radius:12px;font:inherit;font-size:15px;background:#fff">
+<button type="submit" style="min-height:52px;padding:0 22px;border-radius:12px;border:0;background:#0B1B2E;color:#fff;font:inherit;font-weight:600;font-size:15px">Search</button>
+</form>
+
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<span style="font-size:13px;color:#5B6B7F">Filters</span>
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="5">
+<button type="button" onClick="{{f.pick}}" style="min-height:36px;padding:0 12px;border-radius:999px;border:1px solid {{f.bd}};background:{{f.bg}};color:{{f.fg}};font:inherit;font-size:13px;font-weight:600">{{f.label}}</button>
+</sc-for>
+<span style="margin-left:auto;font-size:13px;color:#5B6B7F">Match against job
+<select aria-label="Match against job" style="margin-left:6px;height:36px;border:1px solid #D5DCE5;border-radius:8px;font:inherit;font-size:13px;padding:0 8px;background:#fff"><option>Senior Full-Stack Developer</option><option>No job — free search</option></select></span>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<sc-for list="{{results}}" as="r" hint-placeholder-count="4">
+<article style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">
+<div style="width:58px;text-align:center;flex:none">
+<div style="font-family:'Space Grotesk';font-size:22px;font-weight:700;color:#0F766E">{{r.match}}</div>
+<div style="font-size:11px;color:#5B6B7F;font-weight:600">match</div></div>
+<div style="flex:1 1 380px;min-width:0">
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline">
+<a href="Candidate.dc.html" style="font-weight:700;font-size:16px;color:#0B1B2E">{{r.name}}</a>
+<span style="font-size:13px;color:#5B6B7F">{{r.title}} · {{r.yoe}} yrs · last screened {{r.when}}</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+<sc-for list="{{r.skills}}" as="s" hint-placeholder-count="3"><span style="font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:#EEF2F7;color:#334155">{{s}}</span></sc-for>
+</div>
+<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#F7FAFC;border:1px solid #EEF1F5;font-size:13px;line-height:1.5;color:#334155">
+<span style="font-size:11px;font-weight:700;color:#0F766E;background:#E6F7F4;border-radius:6px;padding:2px 7px;margin-right:6px">{{r.tag}}</span>{{r.snip}}</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;flex:none">
+<button type="button" style="min-height:40px;padding:0 14px;border-radius:10px;border:0;background:#0B1B2E;color:#fff;font:inherit;font-weight:600;font-size:13px">Add to job &amp; screen</button>
+<a href="Candidate.dc.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;font-weight:600;font-size:13px;color:#0B1B2E">Open profile</a>
+</div>
+</article>
+</sc-for>
+</section>
+<div style="font-size:12px;color:#5B6B7F">Ranked by hybrid search: vector similarity plus keyword match, merged with reciprocal rank fusion. Records past their retention date are hidden.</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { on: ['React', '3+ yrs'] }; }
+renderVals() {
+const all = ['React', 'Node.js', '3+ yrs', 'Not rejected', 'Active in last 6 mo'];
+const filters = all.map((label) => {
+const on = this.state.on.includes(label);
+return { label, bd: on ? '#0F766E' : '#D5DCE5', bg: on ? '#E6F7F4' : '#fff', fg: on ? '#0B5A54' : '#334155',
+pick: () => this.setState({ on: on ? this.state.on.filter((x) => x !== label) : this.state.on.concat(label) }) };
+});
+const results = [
+['92%', 'Candidate B', 'Senior Web Developer', '6.1', 'Mar', ['React', 'Node.js', 'Stripe'], '#exp-1', '[Matched resume chunk about shipping a payments checkout]'],
+['87%', 'Candidate G', 'Frontend Lead', '5.5', 'Jan', ['React', 'TypeScript', 'GCash API'], '#project-2', '[Matched chunk about an e-wallet integration project]'],
+['81%', 'Candidate E', 'Full-Stack Developer', '5.8', 'Aug', ['React', 'Laravel', 'PayMongo'], '#exp-2', '[Matched chunk about billing and invoicing module]'],
+['74%', 'Candidate H', 'Software Engineer', '3.9', 'Oct', ['React', 'Node.js'], '#skills', '[Matched skills line — no payments evidence, keyword hit only]']
+].map(([match, name, title, yoe, when, skills, tag, snip]) => ({ match, name, title, yoe, when, skills, tag, snip }));
+return { filters, results, noop: (e) => e.preventDefault() };
+}
+}
+</script>
+</body>
+</html>

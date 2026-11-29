@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New screening</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#F4F6F9}
+a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#0B1B2E;background:#F4F6F9">
+
+<nav aria-label="Main" style="flex:1 1 220px;max-width:260px;background:#0B1B2E;color:#C9D4E3;padding:24px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;align-items:center;gap:10px;padding:0 8px">
+<div style="width:32px;height:32px;border-radius:8px;background:#14B8A6;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk';font-weight:700;color:#0B1B2E">iQ</div>
+<div style="font-family:'Space Grotesk';font-weight:700;font-size:18px;color:#fff">ResumeIQ</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:14px">
+<a href="Main.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Jobs</a>
+<a href="TalentPool.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Talent pool</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;background:#16304D;color:#fff;font-weight:600">New screening</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Settings</a>
+</div>
+</nav>
+
+<main style="flex:999 1 560px;min-width:0;padding:28px 36px 48px;box-sizing:border-box;display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start">
+
+<div style="flex:3 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px">
+<div>
+<h1 style="margin:0;font-family:'Space Grotesk';font-size:28px;font-weight:700">New screening</h1>
+<div style="font-size:14px;color:#5B6B7F;margin-top:4px">Job, requirements, resumes, model. Then run.</div>
+</div>
+
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:20px">
+<h2 style="margin:0 0 14px;font-size:15px;font-weight:700"><span style="color:#0F766E">1</span> · Job</h2>
+<label for="jt" style="display:block;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Job title</label>
+<input id="jt" value="Senior Full-Stack Developer" style="box-sizing:border-box;width:100%;height:44px;margin-top:6px;padding:0 12px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px">
+<label for="jd" style="display:block;margin-top:14px;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Job description</label>
+<textarea id="jd" rows="4" placeholder="Paste the job description" style="box-sizing:border-box;width:100%;margin-top:6px;padding:10px 12px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px;resize:vertical"></textarea>
+<div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" style="min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #0F766E;background:#fff;color:#0F766E;font:inherit;font-weight:600;font-size:14px">Extract requirements</button></div>
+</section>
+
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;overflow:hidden">
+<div style="padding:16px 20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+<h2 style="margin:0;font-size:15px;font-weight:700"><span style="color:#0F766E">2</span> · Requirements</h2>
+<button type="button" style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-size:13px;font-weight:600;color:#0B1B2E">+ Add requirement</button></div>
+<sc-for list="{{reqs}}" as="r" hint-placeholder-count="6">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid #EEF1F5">
+<span style="flex:1 1 200px;font-size:14px;font-weight:600">{{r.label}}</span>
+<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:{{r.bg}};color:{{r.fg}}">{{r.kind}}</span>
+<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:#5B6B7F">Weight
+<button type="button" onClick="{{r.dec}}" aria-label="Lower weight" style="width:30px;height:30px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:700">−</button>
+<b style="width:16px;text-align:center;color:#0B1B2E">{{r.w}}</b>
+<button type="button" onClick="{{r.inc}}" aria-label="Raise weight" style="width:30px;height:30px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:700">+</button></span>
+</div>
+</sc-for>
+<div style="padding:12px 20px;background:#FFFBEB;border-top:1px solid #FDE68A;font-size:13px;color:#78350F">Age can't be a criterion (RA 10911), and the extractor drops sex, civil status and other protected traits. Must-haves rated 2 or lower gate the candidate.</div>
+</section>
+
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:20px">
+<h2 style="margin:0 0 14px;font-size:15px;font-weight:700"><span style="color:#0F766E">3</span> · Resumes</h2>
+<div style="border:2px dashed #C3CDD9;border-radius:12px;padding:26px;text-align:center;background:#F9FBFC">
+<div style="font-weight:600;font-size:14px">Drop PDF or .docx files</div>
+<div style="font-size:13px;color:#5B6B7F;margin-top:4px">Up to 50 per run · scanned PDFs go through OCR · duplicates skipped by file hash</div>
+<button type="button" style="margin-top:12px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:600;font-size:14px;color:#0B1B2E">Browse files</button>
+</div>
+<label style="display:flex;gap:10px;align-items:center;margin-top:14px;font-size:14px"><input type="checkbox" checked style="width:18px;height:18px;accent-color:#0F766E"> Also screen the top 20 talent pool matches</label>
+<label style="display:flex;gap:10px;align-items:center;margin-top:8px;font-size:14px"><input type="checkbox" checked style="width:18px;height:18px;accent-color:#0F766E"> Applicants agreed to data processing (Data Privacy Act)</label>
+</section>
+</div>
+
+<aside style="flex:2 1 360px;min-width:0;display:flex;flex-direction:column;gap:20px">
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:20px">
+<h2 style="margin:0 0 14px;font-size:15px;font-weight:700"><span style="color:#0F766E">4</span> · AI model</h2>
+<div role="group" aria-label="Provider" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;background:#EEF2F7;border-radius:10px">
+<sc-for list="{{providers}}" as="p" hint-placeholder-count="2">
+<button type="button" onClick="{{p.pick}}" style="min-height:40px;border:0;border-radius:8px;background:{{p.bg}};color:{{p.fg}};font:inherit;font-weight:600;font-size:14px">{{p.name}}</button>
+</sc-for>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">
+<sc-for list="{{models}}" as="m" hint-placeholder-count="3">
+<button type="button" onClick="{{m.pick}}" style="display:flex;gap:12px;align-items:center;text-align:left;padding:12px 14px;border-radius:10px;border:2px solid {{m.border}};background:#fff;font:inherit;color:#0B1B2E;cursor:pointer">
+<span style="width:16px;height:16px;border-radius:50%;border:2px solid {{m.border}};background:{{m.dot}};flex:none"></span>
+<span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">{{m.name}}</span><span style="font-size:12px;color:#5B6B7F">{{m.note}}</span></span>
+<span style="font-size:11px;font-weight:700;color:#334155;background:#EEF2F7;border-radius:6px;padding:2px 7px">{{m.tag}}</span>
+</button>
+</sc-for>
+</div>
+<div style="margin-top:16px;display:flex;flex-direction:column;gap:10px;font-size:13px">
+<div style="display:flex;justify-content:space-between;gap:10px"><span style="color:#5B6B7F">Extraction</span><b>{{extract}}</b></div>
+<div style="display:flex;justify-content:space-between;gap:10px"><span style="color:#5B6B7F">Criterion judge</span><b>{{judge}}</b></div>
+<div style="display:flex;justify-content:space-between;gap:10px"><span style="color:#5B6B7F">Embeddings</span><b>{{embed}}</b></div>
+</div>
+<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#F1F5F9;font-size:12px;color:#475569;line-height:1.5">{{embedNote}}</div>
+</section>
+
+<section style="background:#0B1B2E;color:#fff;border-radius:14px;padding:20px">
+<div style="font-size:13px;color:#8FA3BC">Ready to run</div>
+<div style="font-family:'Space Grotesk';font-size:22px;font-weight:700;margin-top:4px">18 resumes · 8 requirements</div>
+<div style="font-size:13px;color:#C9D4E3;margin-top:4px">About 144 judge calls, 4 at a time</div>
+<a href="Main.dc.html" style="display:flex;align-items:center;justify-content:center;margin-top:16px;min-height:48px;border-radius:10px;background:#14B8A6;color:#0B1B2E;font-weight:700;font-size:15px">Run screening</a>
+</section>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { provider: 'anthropic', model: 0, w: [3, 3, 2, 2, 1, 1, 1, 1] }; }
+renderVals() {
+const C = { Must: ['#E6F7F4', '#0B5A54'], Nice: ['#EEF2F7', '#334155'], Soft: ['#FEF3E2', '#92400E'] };
+const base = [['React', 'Must'], ['Node.js', 'Must'], ['PostgreSQL', 'Must'], ['5+ yrs experience', 'Must'], ['AWS', 'Nice'], ['Laravel', 'Nice'], ['Payments / fintech', 'Nice'], ['Team lead', 'Soft']];
+const setW = (i, d) => { const w = this.state.w.slice(); w[i] = Math.max(1, Math.min(5, w[i] + d)); this.setState({ w }); };
+const reqs = base.map(([label, kind], i) => ({ label, kind, w: this.state.w[i], bg: C[kind][0], fg: C[kind][1], inc: () => setW(i, 1), dec: () => setW(i, -1) }));
+const P = {
+anthropic: { name: 'Anthropic', list: [['Claude Sonnet 5.5', 'Best balance for judging', 'Recommended'], ['Claude Haiku 5.5', 'Fastest, lowest cost', 'Fast'], ['Claude Opus 5.5', 'Hardest calls, final rerank', 'Quality']], embed: 'text-embedding-3-small', note: 'Anthropic has no embeddings API. Embeddings are a pool-wide setting (OpenAI or Voyage), separate from the chat model. Changing them means re-indexing.' },
+openai: { name: 'OpenAI', list: [['GPT-4o mini', 'Fast, lower cost', 'Fast'], ['GPT-4o', 'Higher quality', 'Quality']], embed: 'text-embedding-3-small', note: 'Embeddings are a pool-wide setting, separate from the chat model. Switching chat models is free; switching embeddings needs a re-index.' }
+};
+const cur = P[this.state.provider];
+const providers = ['anthropic', 'openai'].map((k) => ({ name: P[k].name, bg: this.state.provider === k ? '#fff' : 'transparent', fg: this.state.provider === k ? '#0B1B2E' : '#5B6B7F', pick: () => this.setState({ provider: k, model: 0 }) }));
+const idx = Math.min(this.state.model, cur.list.length - 1);
+const models = cur.list.map(([name, note, tag], i) => ({ name, note, tag, border: i === idx ? '#0F766E' : '#E3E8EF', dot: i === idx ? '#0F766E' : '#fff', pick: () => this.setState({ model: i }) }));
+const extract = this.state.provider === 'anthropic' ? 'Claude Haiku 5.5' : 'GPT-4o mini';
+return { reqs, providers, models, extract, judge: cur.list[idx][0], embed: cur.embed, embedNote: cur.note };
+}
+}
+</script>
+</body>
+</html>
