@@ -5,6 +5,7 @@
 import type { ModelSelection } from "@/lib/llm/providers";
 import { invokeStructured } from "@/lib/llm/structured";
 import { summaryWire } from "@/lib/schemas/judge";
+import { isAiFit, type AiFit } from "@/lib/scoring/recommendation";
 
 export const SUMMARY_MAX_TOKENS = 700;
 const MAX_ITEMS = 5;
@@ -21,6 +22,8 @@ export interface SummaryCriterion {
 export interface ApplicationNarrative {
   strengths: string[];
   concerns: string[];
+  /** The model's overall read of the fit; null when it returned anything else. */
+  fit: AiFit | null;
 }
 
 export interface SummarizeInput {
@@ -38,6 +41,7 @@ export function buildSummarySystemPrompt(): string {
 Rules:
 - strengths: up to ${MAX_ITEMS} short bullet sentences about the best-supported requirements. concerns: up to ${MAX_ITEMS} about low ratings, missing evidence or gate failures.
 - Cite the supporting chunk tags in square brackets, for example [exp-1]. Cite only tags that were given; a concern about missing evidence needs no tag.
+- fit: your overall read of how well the evidence covers the role, exactly one of "strong" (nearly everything required is well supported), "moderate" (a real fit with some gaps) or "weak" (major requirements are unsupported or the profile does not match the role). Base it only on the ratings given.
 - Use only the information given. Do not add facts, do not restate a score, do not recommend hiring or rejecting.
 - Compliance (RA 10911): never mention age, date of birth, sex or gender, civil status, religion, health or disability, pregnancy, family status, or nationality or ethnicity.`;
 }
@@ -72,7 +76,13 @@ export async function summarizeApplication(
     });
     const clean = (items: string[]): string[] =>
       items.map((s) => s.trim()).filter(Boolean).slice(0, MAX_ITEMS);
-    return { strengths: clean(data.strengths), concerns: clean(data.concerns) };
+    // Optional on purpose: a model that leaves it out must not cost the whole narrative.
+    const fit = typeof data.fit === "string" ? data.fit.trim().toLowerCase() : "";
+    return {
+      strengths: clean(data.strengths),
+      concerns: clean(data.concerns),
+      fit: isAiFit(fit) ? fit : null,
+    };
   } catch (err) {
     console.error("[screening] summary failed", err);
     return null;

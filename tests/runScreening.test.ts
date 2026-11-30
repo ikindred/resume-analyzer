@@ -113,7 +113,7 @@ beforeEach(() => {
   invoke.mockImplementation((async (req: { ctx: { operation: string } }) =>
     req.ctx.operation === "judge"
       ? { data: { rating: 5, confidence: 0.9, chunkIds: [11, 999], rationale: "Four years of React." }, usage: null }
-      : { data: { strengths: ["Strong React [exp-1]"], concerns: ["No AWS"] }, usage: null }) as never);
+      : { data: { strengths: ["Strong React [exp-1]"], concerns: ["No AWS"], fit: "moderate" }, usage: null }) as never);
 });
 
 describe("screenRunFile", () => {
@@ -165,7 +165,7 @@ describe("screenRunFile", () => {
         gated: false,
         // Stamped with the version the run judged against, so a later requirement edit makes it stale.
         requirementsVersion: 3,
-        summary: expect.objectContaining({ version: 2, strengths: ["Strong React [exp-1]"] }),
+        summary: expect.objectContaining({ version: 2, strengths: ["Strong React [exp-1]"], fit: "moderate" }),
       }),
     );
     expect(finish).toHaveBeenCalledWith(expect.anything(), FILE, { status: "done", applicationId: "app-1" });

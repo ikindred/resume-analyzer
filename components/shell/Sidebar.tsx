@@ -9,7 +9,7 @@ interface SidebarProps {
 
 export function Sidebar({ providerLabel, modelLabel }: SidebarProps) {
   return (
-    <aside className="flex flex-col gap-4 bg-ink px-4 py-4 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:gap-7 md:py-6">
+    <aside className="flex flex-col gap-4 bg-ink px-4 py-4 print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:gap-7 md:py-6">
       <div className="flex items-center justify-between gap-2 px-2">
         <Link href="/jobs" className="flex min-h-11 items-center gap-2.5">
           <span

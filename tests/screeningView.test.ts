@@ -58,12 +58,23 @@ describe("buildShortlistCsv", () => {
     totalYears: 7.2,
     source: "upload",
     status: "interview",
+    recommendation: "highly_recommended" as const,
+    lacking: { must: [], nice: [], facts: [] },
   };
 
   it("writes a header and one escaped row per candidate", () => {
     const [header, row] = buildShortlistCsv([item]).split("\n");
-    expect(header).toBe("rank,candidateName,fileName,score,gated,mustHavesMet,yearsExperience,source,status");
-    expect(row).toBe('1,"Jane, Doe",jane.pdf,88.0,No,4/4,7.2,upload,interview');
+    expect(header).toBe(
+      "rank,candidateName,fileName,score,recommendation,lackingMustHaves,gated,mustHavesMet,yearsExperience,source,status",
+    );
+    expect(row).toBe('1,"Jane, Doe",jane.pdf,88.0,Highly recommended,,No,4/4,7.2,upload,interview');
+  });
+
+  it("lists what the candidate is lacking next to the recommendation", () => {
+    const row = buildShortlistCsv([
+      { ...item, recommendation: "for_interview" as const, lacking: { must: ["Python", "NoSQL"], nice: ["AWS"], facts: [] } },
+    ]).split("\n")[1];
+    expect(row).toContain(",For interview,Python; NoSQL,");
   });
 
   it("neutralises spreadsheet formulas from applicant-controlled text", () => {

@@ -1,4 +1,5 @@
 import type { ShortlistItem } from "@/lib/records/shortlist";
+import { RECOMMENDATION_LABEL } from "@/lib/scoring/recommendation";
 
 /**
  * Applicant-controlled text (names, file names) goes into a spreadsheet, so a leading `=`, `+`,
@@ -24,6 +25,8 @@ type CsvItem = Pick<
   | "totalYears"
   | "source"
   | "status"
+  | "recommendation"
+  | "lacking"
 >;
 
 const HEADER = [
@@ -31,6 +34,8 @@ const HEADER = [
   "candidateName",
   "fileName",
   "score",
+  "recommendation",
+  "lackingMustHaves",
   "gated",
   "mustHavesMet",
   "yearsExperience",
@@ -55,6 +60,8 @@ export function buildShortlistCsv(items: ReadonlyArray<CsvItem>): string {
       i.fullName,
       i.fileName,
       i.rankScore.toFixed(1),
+      RECOMMENDATION_LABEL[i.recommendation],
+      [...i.lacking.must, ...i.lacking.facts].join("; "),
       i.gated ? "Yes" : "No",
       `${i.mustMet}/${i.mustTotal}`,
       i.totalYears === null ? "" : i.totalYears.toFixed(1),

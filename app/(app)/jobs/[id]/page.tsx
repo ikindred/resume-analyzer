@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { RequirementChips } from "@/components/jobs/RequirementChips";
 import { RescoreBanner } from "@/components/jobs/RescoreBanner";
 import { RunBanner } from "@/components/jobs/RunBanner";
-import { ShortlistTable } from "@/components/jobs/ShortlistTable";
+import { ScreeningReport } from "@/components/jobs/ScreeningReport";
 import { Button, Card, Chip, Notice, StatTile } from "@/components/ui";
 import { getPool } from "@/lib/db";
 import { formatMoney, PHP_RATE_HINT, relativeTime } from "@/lib/format";
@@ -116,7 +116,11 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
         <RequirementChips requirements={shortlist.requirements} />
       </Card>
 
-      <ShortlistTable jobId={overview.id} jobTitle={overview.title} rows={shortlist.items.map(toShortlistRow)} />
+      <ScreeningReport
+        jobId={overview.id}
+        jobTitle={overview.title}
+        rows={shortlist.items.map(toShortlistRow).sort((a, b) => a.rank - b.rank)}
+      />
     </>
   );
 }
