@@ -1,10 +1,12 @@
 /**
- * pg-boss on Postgres. It needs a DIRECT connection (`DATABASE_URL_UNPOOLED`): the pooled Neon
- * endpoint is pgbouncer and breaks pg-boss's LISTEN/NOTIFY and advisory locks.
+ * pg-boss on Postgres. It needs a DIRECT or session-mode connection (`DATABASE_URL_UNPOOLED`): a
+ * transaction-pooled endpoint (pgbouncer / Supabase port 6543) breaks pg-boss's LISTEN/NOTIFY and
+ * advisory locks.
  * The web app only produces jobs (`role: "producer"`, no maintenance loops); `npm run worker`
  * consumes them (`role: "worker"`, also runs pg-boss's own retry/expiry supervision).
  */
 import { PgBoss } from "pg-boss";
+import { poolConnection } from "@/lib/databaseSsl.mjs";
 import { normalizeDatabaseUrl } from "@/lib/databaseUrl";
 import { SCREEN_QUEUE, SCREEN_QUEUE_OPTIONS } from "@/lib/queue/jobs";
 
@@ -27,7 +29,7 @@ export type BossRole = "producer" | "worker";
 
 export async function startBoss(role: BossRole, env: Env = process.env): Promise<PgBoss> {
   const boss = new PgBoss({
-    connectionString: getQueueConnectionString(env),
+    ...poolConnection(getQueueConnectionString(env)),
     max: role === "worker" ? 5 : 2,
     application_name: `resumeiq-${role}`,
     ...(role === "producer" ? { supervise: false, schedule: false } : {}),

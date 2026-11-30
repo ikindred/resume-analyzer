@@ -2,6 +2,7 @@ import "./load-env.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
+import { poolConnection } from "../lib/databaseSsl.mjs";
 import { renderMigration } from "./renderMigration.mjs";
 
 /** Same rules as `lib/databaseUrl.ts` (pg sslmode forward-compat warning). */
@@ -22,7 +23,7 @@ function getDatabaseUrl() {
 }
 
 async function main() {
-  const pool = new Pool({ connectionString: getDatabaseUrl() });
+  const pool = new Pool(poolConnection(getDatabaseUrl()));
   const migrationsDir = path.join(process.cwd(), "migrations");
   const files = fs
     .readdirSync(migrationsDir)
