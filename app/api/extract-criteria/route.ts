@@ -3,6 +3,7 @@ import { llmErrorResponse } from "@/lib/api/llmErrors";
 import { resolveSelection } from "@/lib/llm/selection";
 import { invokeStructured } from "@/lib/llm/structured";
 import { hrCriteriaWire } from "@/lib/schemas/criteria";
+import { loadEffectiveEnv } from "@/lib/settings/settings";
 
 export const runtime = "nodejs";
 
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const selection = resolveSelection(body ?? undefined, "extract");
+    const selection = resolveSelection(body ?? undefined, "extract", await loadEffectiveEnv());
     const jd = raw.length > MAX_JD_CHARS ? raw.slice(0, MAX_JD_CHARS) : raw;
 
     const { data } = await invokeStructured({

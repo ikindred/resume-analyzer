@@ -28,6 +28,25 @@ export interface ShortlistCriterion {
   rationale: string | null;
 }
 
+/** Parsed-date facts stored on the resume (`computeFacts`); null when a date could not be parsed. */
+export interface ItemFacts {
+  totalYears: number | null;
+  companyCount: number | null;
+  longestGapMonths: number | null;
+}
+
+const numberOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+export function readFacts(raw: unknown): ItemFacts {
+  const facts = (raw ?? {}) as Record<string, unknown>;
+  return {
+    totalYears: numberOrNull(facts.totalYears),
+    companyCount: numberOrNull(facts.companyCount),
+    longestGapMonths: numberOrNull(facts.longestGapMonths),
+  };
+}
+
 export interface ShortlistItem {
   rank: number;
   applicationId: string;
@@ -39,6 +58,8 @@ export interface ShortlistItem {
   /** Masked. */
   phone: string;
   fileName: string;
+  /** Most recent job title on the resume (first experience entry); empty when unknown. */
+  latestTitle: string;
   status: string;
   rankScore: number;
   gated: boolean;
@@ -46,6 +67,7 @@ export interface ShortlistItem {
   source: string;
   createdAt: Date;
   totalYears: number | null;
+  facts: ItemFacts;
   mustHaveAvg: number | null;
   mustMet: number;
   mustTotal: number;
@@ -65,7 +87,10 @@ export interface Shortlist {
 export interface ShortlistOptions {
   /** Only applications screened by this run. */
   runId?: string;
+  /** Ratings and resume body for every item. */
   detail?: boolean;
+  /** Ratings and resume body for this application only (keeps a one-candidate page cheap). */
+  detailFor?: string;
 }
 
 interface RequirementRow {
@@ -91,7 +116,8 @@ interface ApplicationRow {
   summary: unknown;
   created_at: Date;
   file_name: string | null;
-  facts: { totalYears?: unknown } | null;
+  latest_title: string | null;
+  facts: unknown;
   extracted: Record<string, unknown> | null;
 }
 
@@ -122,11 +148,23 @@ export async function getShortlist(
     runFilter = " AND a.run_id = $2";
   }
 
+  const scoreParams = params.slice();
+
+  // The stored resume body is large: select it only for the items the caller asked detail for.
+  let extractedColumn = "NULL::jsonb AS extracted";
+  if (options.detail) {
+    extractedColumn = "r.extracted";
+  } else if (options.detailFor) {
+    params.push(options.detailFor);
+    extractedColumn = `CASE WHEN a.id = $${params.length} THEN r.extracted END AS extracted`;
+  }
+
   // Applications without a score are in flight (created before judging) and stay out of the list.
   const apps = await db.query<ApplicationRow>(
     `SELECT a.id, a.candidate_id, a.resume_id, c.full_name, c.email, c.phone, a.status,
             a.rank_score, a.gated, a.recruiter_rating, a.source, a.summary, a.created_at,
-            r.file_name, r.facts, r.extracted
+            r.file_name, r.facts, r.extracted #>> '{experience,0,title}' AS latest_title,
+            ${extractedColumn}
        FROM applications a
        JOIN candidates c ON c.id = a.candidate_id
        LEFT JOIN resumes r ON r.id = a.resume_id
@@ -141,7 +179,7 @@ export async function getShortlist(
             cs.evidence_chunk_ids, cs.rationale
        FROM criterion_scores cs JOIN applications a ON a.id = cs.application_id
       WHERE a.job_description_id = $1${runFilter}`,
-    params,
+    scoreParams,
   );
 
   const requirementById = new Map<string, RequirementRow>();
@@ -181,13 +219,12 @@ export async function getShortlist(
       metCount.set(c.requirementId, (metCount.get(c.requirementId) ?? 0) + 1);
       if (requirementById.get(c.requirementId)?.kind === "must") mustMet += 1;
     });
-    const totalYears = app.facts?.totalYears;
     return {
       app,
       criteria,
       mustMet,
       mustHaveAvg: mustHaveAverage(scored),
-      totalYears: typeof totalYears === "number" ? totalYears : null,
+      facts: readFacts(app.facts),
     };
   });
 
@@ -211,18 +248,22 @@ export async function getShortlist(
         email: maskEmail(app.email),
         phone: maskPhone(app.phone),
         fileName: app.file_name ?? "",
+        latestTitle: app.latest_title?.trim() ?? "",
         status: app.status,
         rankScore: app.rank_score,
         gated: app.gated,
         recruiterRating: app.recruiter_rating,
         source: app.source,
         createdAt: app.created_at,
-        totalYears: entry.totalYears,
+        totalYears: entry.facts.totalYears,
+        facts: entry.facts,
         mustHaveAvg: entry.mustHaveAvg,
         mustMet: entry.mustMet,
         mustTotal,
         summary: app.summary,
-        ...(options.detail ? { criteria: entry.criteria, body: app.extracted ?? {} } : {}),
+        ...(options.detail || options.detailFor === app.id
+          ? { criteria: entry.criteria, body: app.extracted ?? {} }
+          : {}),
       };
     }),
   };

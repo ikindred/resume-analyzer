@@ -1,0 +1,105 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { RequirementChips } from "@/components/jobs/RequirementChips";
+import { RunBanner } from "@/components/jobs/RunBanner";
+import { ShortlistTable } from "@/components/jobs/ShortlistTable";
+import { Button, Card, Chip, Notice, StatTile } from "@/components/ui";
+import { getPool } from "@/lib/db";
+import { formatMoney, PHP_RATE_HINT, relativeTime } from "@/lib/format";
+import { loadPageData } from "@/lib/pageData";
+import { getJobOverview } from "@/lib/records/jobs";
+import { getShortlist } from "@/lib/records/shortlist";
+import { SHORTLIST_MIN_SCORE, summarizeShortlist } from "@/lib/records/shortlistStats";
+import { isUuid } from "@/lib/screening/runForm";
+import { toShortlistRow } from "@/lib/screening/shortlistRows";
+import { getEffectiveSettings } from "@/lib/settings/settings";
+
+export const dynamic = "force-dynamic";
+
+interface JobPageProps {
+  params: { id: string };
+  searchParams: { runId?: string };
+}
+
+export default async function JobPage({ params, searchParams }: JobPageProps) {
+  if (!isUuid(params.id)) notFound();
+
+  const result = await loadPageData("job", async () => {
+    const db = getPool();
+    const [overview, shortlist, settings] = await Promise.all([
+      getJobOverview(db, params.id),
+      getShortlist(db, params.id),
+      getEffectiveSettings(),
+    ]);
+    return { overview, shortlist, settings };
+  });
+
+  if (!result.ok) {
+    return (
+      <Notice tone="danger" role="alert">
+        {result.error}
+      </Notice>
+    );
+  }
+  const { overview, shortlist, settings } = result.data;
+  if (!overview) notFound();
+
+  const stats = summarizeShortlist(shortlist.items);
+  const runId = isUuid(searchParams.runId) ? searchParams.runId : null;
+  const costHint =
+    settings.usdToPhp === null
+      ? PHP_RATE_HINT
+      : overview.unpricedCalls > 0
+        ? `${overview.unpricedCalls} calls have no price yet`
+        : "Tokens tracked per run";
+
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <nav aria-label="Breadcrumb" className="text-[13px] text-muted">
+            <Link href="/jobs" className="text-accent-text underline">Jobs</Link> / {overview.title}
+          </nav>
+          <h1 className="m-0 mt-1.5 font-display text-[30px] font-bold tracking-tight text-fg">{overview.title}</h1>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+            <Chip tone={overview.status === "open" ? "ok" : "neutral"} className="px-2.5 py-1 text-xs font-semibold">
+              {overview.status.charAt(0).toUpperCase() + overview.status.slice(1)}
+            </Chip>
+            {overview.location ? <span>{overview.location}</span> : null}
+            <span>Last screened {relativeTime(overview.lastScreenedAt)}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          <Button href={`/talent-pool?jobId=${overview.id}`}>Match from talent pool</Button>
+          <Button href={`/screenings/new?jobId=${overview.id}`} variant="primary">
+            Upload &amp; screen
+          </Button>
+        </div>
+      </header>
+
+      {runId ? <RunBanner runId={runId} jobId={overview.id} /> : null}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        <StatTile label="Screened" value={stats.screened} hint={`${stats.fromUpload} uploads · ${stats.fromPool} from pool`} />
+        <StatTile label="Shortlisted" value={stats.shortlisted} tone="accent" hint={`Score ≥ ${SHORTLIST_MIN_SCORE}, all must-haves`} />
+        <StatTile label="Gated" value={stats.gated} tone="gate" hint="Missed a must-have" />
+        <StatTile label="Run cost" value={formatMoney(overview.costUsd, settings.usdToPhp)} hint={costHint} />
+      </div>
+
+      <Card className="px-5 py-[18px]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 text-[15px] font-bold text-fg">Requirements &amp; weights</h2>
+          <Link
+            href={`/screenings/new?cloneFrom=${overview.id}`}
+            className="inline-flex min-h-11 items-center text-[13px] font-semibold text-accent-text hover:underline"
+          >
+            Edit criteria
+          </Link>
+        </div>
+        <RequirementChips requirements={shortlist.requirements} />
+      </Card>
+
+      <ShortlistTable jobId={overview.id} jobTitle={overview.title} rows={shortlist.items.map(toShortlistRow)} />
+    </>
+  );
+}

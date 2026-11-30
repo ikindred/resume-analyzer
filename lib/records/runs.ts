@@ -63,6 +63,34 @@ export async function insertRunFiles(
   return ids;
 }
 
+export interface NewPoolRunFile {
+  resumeId: string;
+  fileName: string;
+  fileSha256: string;
+}
+
+/**
+ * Talent pool entries: a stored resume reused for another job. No bytes (`content` stays NULL), so
+ * the worker skips ingest and embedding. Returns the new row ids in input order.
+ */
+export async function insertPoolRunFiles(
+  db: Queryable,
+  runId: string,
+  entries: ReadonlyArray<NewPoolRunFile>,
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const entry of entries) {
+    const res = await db.query<{ id: string }>(
+      `INSERT INTO run_files (run_id, file_name, file_sha256, resume_id)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id`,
+      [runId, entry.fileName, entry.fileSha256, entry.resumeId],
+    );
+    ids.push(res.rows[0].id);
+  }
+  return ids;
+}
+
 /** Removes a run that could not be queued (cascades to `run_files`, so no applicant bytes stay behind). */
 export async function deleteRun(db: Queryable, runId: string): Promise<void> {
   await db.query("DELETE FROM screening_runs WHERE id = $1", [runId]);
@@ -75,6 +103,8 @@ export interface RunFileJob {
   status: RunFileStatus;
   /** NULL once the file has been processed. */
   content: Buffer | null;
+  /** Set for a talent pool entry: the stored resume to screen (no upload bytes). */
+  resumeId: string | null;
   jobDescriptionId: string | null;
   provider: string;
   extractModel: string;
@@ -88,12 +118,13 @@ export async function getRunFileJob(db: Queryable, id: string): Promise<RunFileJ
     file_name: string;
     status: RunFileStatus;
     content: Buffer | null;
+    resume_id: string | null;
     job_description_id: string | null;
     provider: string;
     extract_model: string;
     judge_model: string;
   }>(
-    `SELECT f.id, f.run_id, f.file_name, f.status, f.content,
+    `SELECT f.id, f.run_id, f.file_name, f.status, f.content, f.resume_id,
             r.job_description_id, r.provider, r.extract_model, r.judge_model
        FROM run_files f JOIN screening_runs r ON r.id = f.run_id
       WHERE f.id = $1`,
@@ -107,6 +138,7 @@ export async function getRunFileJob(db: Queryable, id: string): Promise<RunFileJ
     fileName: row.file_name,
     status: row.status,
     content: row.content,
+    resumeId: row.resume_id,
     jobDescriptionId: row.job_description_id,
     provider: row.provider,
     extractModel: row.extract_model,

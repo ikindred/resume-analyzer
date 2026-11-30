@@ -1,6 +1,6 @@
+import { MAX_RETENTION_MONTHS, MIN_RETENTION_MONTHS } from "@/lib/schemas/settings";
+
 export const DEFAULT_RETENTION_MONTHS = 12;
-const MIN_RETENTION_MONTHS = 1;
-const MAX_RETENTION_MONTHS = 120;
 
 /** `RETENTION_MONTHS` env, clamped to 1–120; invalid or unset → 12. */
 export function getRetentionMonths(

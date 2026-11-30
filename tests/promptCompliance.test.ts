@@ -7,7 +7,7 @@ import { POST as extractCriteria } from "@/app/api/extract-criteria/route";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import { LlmConfigError, LlmSelectionError, StructuredOutputError } from "@/lib/llm/errors";
 import { hrCriteriaWire } from "@/lib/schemas/criteria";
-import { analyzeResume } from "@/lib/screening/analyzeResumeText";
+import { extractResumeBody } from "@/lib/screening/analyzeResumeText";
 
 /** Age appears in prompts only as a prohibition, never as a field or rule to apply. */
 const AGE_CRITERIA = /minAge|maxAge|Age not stated|Age range/i;
@@ -91,72 +91,31 @@ describe("extract-criteria", () => {
   });
 });
 
-describe("analyzeResume prompts", () => {
+describe("extractResumeBody", () => {
   const extraction = {
     candidateName: "Juan Dela Cruz",
     contactInfo: { email: "juan@example.com", phone: "0917", location: "Manila" },
-    summary: "",
-    skills: [],
-    skillsSections: [],
-    standaloneProjects: [],
-    experience: [],
-    education: [],
-    certificates: [],
-    trainings: [],
-  };
-  const screening = {
-    criteriaRatings: [],
-    goodThings: [],
-    badThings: [],
-    assessment: { strengths: "s", concerns: "c", fitScore: 5, justification: "j" },
-    recommendation: "Consider for Interview",
+    summary: "", skills: [], skillsSections: [], standaloneProjects: [],
+    experience: [], education: [], certificates: [], trainings: [],
   };
 
   beforeEach(() => {
-    invokeStructured.mockResolvedValueOnce(ok(extraction)).mockResolvedValueOnce(ok(screening));
+    invokeStructured.mockResolvedValueOnce(ok(extraction));
   });
 
-  it("forbids protected traits and never sends legacy age criteria", async () => {
-    const legacy = parseHrCriteriaJson(
-      JSON.stringify({ mustHaveSkills: ["React"], minAge: 25, maxAge: 35 }),
-    );
-    await analyzeResume("Juan Dela Cruz resume text", legacy);
-
-    const screeningCall = callAt(1);
-    expect(screeningCall.system).not.toMatch(AGE_CRITERIA);
-    expect(screeningCall.system).toContain("RA 10911");
-    expect(screeningCall.system).toMatch(/civil status/);
-    expect(screeningCall.user).not.toMatch(AGE_CRITERIA);
-  });
-
-  it("runs extract then judge on the chosen provider/model", async () => {
-    await analyzeResume("text", undefined, { provider: "anthropic", model: "claude-haiku-5-5" });
-
-    expect(callAt(0).ctx.operation).toBe("extract");
-    expect(callAt(1).ctx.operation).toBe("judge");
-    for (const i of [0, 1]) {
-      expect(callAt(i).ctx.selection).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
-    }
-  });
-
-  it("merges extraction with screening and keeps contact info (routes redact for the client)", async () => {
-    const analysis = await analyzeResume("Juan Dela Cruz\nSoftware engineer, 5 years");
-
-    expect(analysis.candidateName).toBe("Juan Dela Cruz");
-    expect(analysis.contactInfo).toEqual({
-      email: "juan@example.com",
-      phone: "0917",
-      location: "Manila",
+  it("transcribes on the chosen extraction provider/model and keeps contact info", async () => {
+    const body = await extractResumeBody("Juan Dela Cruz\nSoftware engineer", {
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
     });
-    expect(analysis.recommendation).toBe("Consider for Interview");
-    expect(analysis.assessment.fitScore).toBe(5);
+    expect(callAt(0).ctx.operation).toBe("extract");
+    expect(callAt(0).ctx.selection).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
+    expect(body.contactInfo.email).toBe("juan@example.com");
   });
 
   it("rejects a model outside the allowlist before calling any provider", async () => {
     invokeStructured.mockReset();
-    await expect(analyzeResume("text", undefined, { model: "nope" })).rejects.toBeInstanceOf(
-      LlmSelectionError,
-    );
+    await expect(extractResumeBody("text", { model: "nope" })).rejects.toBeInstanceOf(LlmSelectionError);
     expect(invokeStructured).not.toHaveBeenCalled();
   });
 });

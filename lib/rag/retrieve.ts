@@ -19,14 +19,11 @@ export interface RrfOptions {
  * an id repeated inside one list counts once, at its best rank. Ties break on id ascending, so the
  * same lists always give the same order.
  */
-export function rrfMerge(
+export function rrfScores(
   lists: ReadonlyArray<ReadonlyArray<number>>,
-  options: RrfOptions = {},
-): number[] {
-  const k = options.k ?? RRF_K;
-  const limit = options.limit ?? RETRIEVE_TOP_K;
+  k: number = RRF_K,
+): Map<number, number> {
   const scores = new Map<number, number>();
-
   lists.forEach((list) => {
     const seen = new Set<number>();
     list.forEach((id) => {
@@ -35,8 +32,15 @@ export function rrfMerge(
       scores.set(id, (scores.get(id) ?? 0) + 1 / (k + seen.size));
     });
   });
+  return scores;
+}
 
-  return Array.from(scores.entries())
+export function rrfMerge(
+  lists: ReadonlyArray<ReadonlyArray<number>>,
+  options: RrfOptions = {},
+): number[] {
+  const limit = options.limit ?? RETRIEVE_TOP_K;
+  return Array.from(rrfScores(lists, options.k ?? RRF_K).entries())
     .sort((a, b) => b[1] - a[1] || a[0] - b[0])
     .slice(0, Math.max(0, limit))
     .map(([id]) => id);

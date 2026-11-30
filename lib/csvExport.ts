@@ -1,67 +1,68 @@
-import type { RankApiResponse } from "@/lib/rankResult";
+import type { ShortlistItem } from "@/lib/records/shortlist";
+
+/**
+ * Applicant-controlled text (names, file names) goes into a spreadsheet, so a leading `=`, `+`,
+ * `-` or `@` is neutralised to stop it running as a formula (CSV injection).
+ */
+const FORMULA_START = /^[=+\-@\t\r]/;
 
 function csvEscape(value: unknown): string {
-  const s = value == null ? "" : String(value);
-  if (/[",\n\r]/.test(s)) {
-    return `"${s.replaceAll('"', '""')}"`;
-  }
-  return s;
+  const raw = value == null ? "" : String(value);
+  const s = FORMULA_START.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
-export function buildRankingCsv(data: RankApiResponse): string {
-  const lines: string[] = [];
-  const header = [
-    "rank",
-    "fileName",
-    "candidateName",
-    "rankScore",
-    "recommendation",
-    "fitScore",
-    "interviewYes",
-    "criteriaRatings",
-    "goodThings",
-    "badThings",
-  ];
-  lines.push(header.join(","));
+type CsvItem = Pick<
+  ShortlistItem,
+  | "rank"
+  | "fullName"
+  | "fileName"
+  | "rankScore"
+  | "gated"
+  | "mustMet"
+  | "mustTotal"
+  | "totalYears"
+  | "source"
+  | "status"
+>;
 
-  for (const c of data.candidates) {
-    const a = c.analysis;
-    const interviewYes =
-      a.recommendation === "Strong Candidate" ||
-      a.recommendation === "Consider for Interview";
+const HEADER = [
+  "rank",
+  "candidateName",
+  "fileName",
+  "score",
+  "gated",
+  "mustHavesMet",
+  "yearsExperience",
+  "source",
+  "status",
+];
 
-    const criteriaRatings = (a.criteriaRatings ?? [])
-      .slice(0, 10)
-      .map((cr) => `${cr.criterion}=${cr.rating}/5`)
-      .join(" | ");
-
-    const goodThings = (a.goodThings ?? []).slice(0, 6).join(" | ");
-    const badThings = (a.badThings ?? []).slice(0, 6).join(" | ");
-
-    const row = [
-      c.rank,
-      c.fileName,
-      a.candidateName,
-      c.rankScore.toFixed(1),
-      a.recommendation,
-      a.assessment.fitScore,
-      interviewYes ? "Yes" : "No",
-      criteriaRatings,
-      goodThings,
-      badThings,
-    ].map(csvEscape);
-
-    lines.push(row.join(","));
-  }
-
-  if (data.failed.length > 0) {
-    lines.push("");
-    lines.push("failed_fileName,failed_error");
-    for (const f of data.failed) {
-      lines.push([csvEscape(f.fileName), csvEscape(f.error ?? "")].join(","));
-    }
-  }
-
-  return lines.join("\n");
+/** `shortlist-senior-full-stack-developer-2026-11-30.csv`; the title is reduced to a safe slug. */
+export function shortlistCsvFileName(jobTitle: string, date: Date = new Date()): string {
+  const slug = jobTitle
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return `shortlist-${slug || "job"}-${date.toISOString().slice(0, 10)}.csv`;
 }
 
+export function buildShortlistCsv(items: ReadonlyArray<CsvItem>): string {
+  const rows = items.map((i) =>
+    [
+      i.rank,
+      i.fullName,
+      i.fileName,
+      i.rankScore.toFixed(1),
+      i.gated ? "Yes" : "No",
+      `${i.mustMet}/${i.mustTotal}`,
+      i.totalYears === null ? "" : i.totalYears.toFixed(1),
+      i.source,
+      i.status,
+    ]
+      .map(csvEscape)
+      .join(","),
+  );
+  return [HEADER.join(","), ...rows].join("\n");
+}

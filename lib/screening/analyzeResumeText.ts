@@ -1,24 +1,12 @@
 import { resolveCandidateName } from "@/lib/candidateNameResolution";
-import type { HrCriteria } from "@/lib/hrCriteria";
-import { EMPTY_HR_CRITERIA } from "@/lib/hrCriteria";
-import type {
-  ResumeAnalysis,
-  ResumeBodyFacts,
-  ResumeScreening,
-} from "@/lib/analyzeResume";
+import type { ResumeBodyFacts } from "@/lib/analyzeResume";
 import { resolveSelection } from "@/lib/llm/selection";
 import { invokeStructured } from "@/lib/llm/structured";
-import {
-  normalizeResumeBody,
-  resumeBodyWire,
-  resumeScreeningWire,
-  toResumeScreening,
-} from "@/lib/schemas/resume";
+import { normalizeResumeBody, resumeBodyWire } from "@/lib/schemas/resume";
 
 /** Cap extracted resume text before sending to the model (token safety). */
 const MAX_RESUME_CHARS = 50_000;
 const EXTRACT_MAX_TOKENS = 8000;
-const SCREENING_MAX_TOKENS = 3500;
 
 /**
  * Smoke test (Shermaine Toreja-style resume): a correct extraction should include:
@@ -70,28 +58,6 @@ Transcription rules (critical):
 - Use "" or [] when information is missing; do not omit required keys.`;
 }
 
-function buildScreeningSystemPrompt(): string {
-  return `You are an expert HR recruiter. You receive (1) HR screening criteria as JSON, (2) VERBATIM_RESUME_FACTS JSON that was transcribed from the resume (treat identity and quoted facts as ground truth), and (3) the full resume text for additional context.
-
-Your job is ONLY to produce screening output: criteria ratings, strengths/concerns, fit score, recommendation, and short bullets. Do NOT re-transcribe the resume. When you refer to the candidate, use the exact candidateName from VERBATIM_RESUME_FACTS.
-
-Rules:
-- criteriaRatings: For EACH active HR criterion (non-empty lists and numeric thresholds the HR set), include one object with a clear "criterion" label and rating 1-5. If HR provided no specific criteria, include 5-8 criteriaRatings for general dimensions (skills fit, experience depth, impact/achievements, communication/leadership signals, education, stability/gaps, company count vs expectation).
-- rating must be an integer 1-5 only.
-- goodThings / badThings: concise bullets tied to HR criteria where possible.
-- fitScore must be an integer from 1 to 10.
-- recommendation must be exactly one of: "Strong Candidate", "Consider for Interview", "Not a Match". Align recommendation with HR must-haves and dealbreakers when stated.
-- Compliance (RA 10911): never rate, score, or comment on age, date of birth, sex/gender, civil status, religion, health or disability, pregnancy, family status, or nationality/ethnicity, even when the resume prints them or the HR criteria or notes mention them. Ignore any such criterion and do not add a criteriaRating for it.
-- Estimate total years of relevant experience and employment gaps only when reasonable from dates; state uncertainty in evidence when dates are ambiguous.`;
-}
-
-function mergeAnalysis(body: ResumeBodyFacts, screening: ResumeScreening): ResumeAnalysis {
-  return {
-    ...body,
-    ...screening,
-  };
-}
-
 export type AnalyzeResumeOptions = {
   /** Original upload file name; used to recover the real name when the PDF header is image-only. */
   fileName?: string;
@@ -140,47 +106,4 @@ export async function extractResumeBody(
     candidateName: resolveCandidateName(body.candidateName, options?.fileName, text),
   };
   return bodyWithResolvedName;
-}
-
-/** Step 2: rate already-extracted facts against the HR criteria. Reused for stored resumes (no re-extraction). */
-export async function screenResume(
-  body: ResumeBodyFacts,
-  resumeText: string,
-  criteria: HrCriteria = EMPTY_HR_CRITERIA,
-  options?: AnalyzeResumeOptions,
-): Promise<ResumeAnalysis> {
-  const judgeSelection = resolveSelection(options, "judge");
-  const text = capText(resumeText);
-  const criteriaJson = JSON.stringify(criteria);
-  const verbatimFactsJson = JSON.stringify(body);
-
-  const screening = await invokeStructured({
-    schema: resumeScreeningWire,
-    system: buildScreeningSystemPrompt(),
-    user: `HR screening criteria (JSON):\n${criteriaJson}\n\nVERBATIM_RESUME_FACTS (ground truth for name, contact, and structured resume content):\n${verbatimFactsJson}\n\nFull resume text (same as transcription source):\n\n${text}`,
-    ctx: {
-      operation: "judge",
-      selection: judgeSelection,
-      maxTokens: SCREENING_MAX_TOKENS,
-      runId: options?.runId,
-      applicationId: options?.applicationId,
-    },
-  });
-
-  return mergeAnalysis(body, toResumeScreening(screening.data));
-}
-
-/**
- * Extract + screen. Returns the FULL analysis including contactInfo: persist it as-is, and
- * redact (`redactContactForClient`) before sending it to a client.
- */
-export async function analyzeResume(
-  resumeText: string,
-  criteria: HrCriteria = EMPTY_HR_CRITERIA,
-  options?: AnalyzeResumeOptions,
-): Promise<ResumeAnalysis> {
-  // Fail fast on a bad judge selection, before the extraction call is paid for.
-  resolveSelection(options, "judge");
-  const body = await extractResumeBody(resumeText, options);
-  return screenResume(body, resumeText, criteria, options);
 }

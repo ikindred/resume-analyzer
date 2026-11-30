@@ -13,6 +13,7 @@ import type { RecordInfo } from "@/lib/rankResult";
 import type { ResumeFileKind } from "@/lib/resumeFileFormats";
 import { getResumeFileKind } from "@/lib/resumeFileFormats";
 import { computeFacts } from "@/lib/scoring/facts";
+import { loadEffectiveEnv } from "@/lib/settings/settings";
 
 export type LoadedResume =
   | { ok: false; status: 400 | 413; error: string }
@@ -155,7 +156,7 @@ export async function persistResume(
   if (!pool) return { persisted: false, error: "Database is not configured." };
 
   const now = input.now ?? new Date();
-  const retain = retainUntil(now, getRetentionMonths());
+  const retain = retainUntil(now, getRetentionMonths(await loadEffectiveEnv(pool)));
   const { loaded, analysis } = input;
 
   try {

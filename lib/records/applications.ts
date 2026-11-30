@@ -79,17 +79,24 @@ export async function upsertApplication(
  */
 export async function ensureApplication(
   db: Queryable,
-  input: { candidateId: string; jobDescriptionId: string; resumeId: string | null; runId: string },
+  input: {
+    candidateId: string;
+    jobDescriptionId: string;
+    resumeId: string | null;
+    runId: string;
+    /** `upload` (default) or `talent_pool`. Only used when the row is created; never overwritten. */
+    source?: "upload" | "talent_pool";
+  },
 ): Promise<{ id: string }> {
   const res = await db.query<{ id: string }>(
-    `INSERT INTO applications (candidate_id, job_description_id, resume_id, run_id)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO applications (candidate_id, job_description_id, resume_id, run_id, source)
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (candidate_id, job_description_id) DO UPDATE SET
        resume_id = EXCLUDED.resume_id,
        run_id = EXCLUDED.run_id,
        updated_at = now()
      RETURNING id`,
-    [input.candidateId, input.jobDescriptionId, input.resumeId, input.runId],
+    [input.candidateId, input.jobDescriptionId, input.resumeId, input.runId, input.source ?? "upload"],
   );
   return { id: res.rows[0].id };
 }

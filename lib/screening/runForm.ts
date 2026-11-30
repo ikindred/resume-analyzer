@@ -10,12 +10,17 @@ export type RunForm =
   | {
       ok: true;
       files: File[];
+      /** `provider` plus `model` = the judge model. */
       selection: SelectionInput;
+      /** Extraction model; the provider's default extract model when omitted. */
+      extractModel?: string;
       jobId?: string;
       /** Inline criteria; ignored when `jobId` is given. */
       criteria?: HrCriteria;
       title?: string;
       jobDescription?: string;
+      /** Also screen the top 20 talent pool matches for the job (PLAN Phase 6). */
+      includePool: boolean;
     }
   | { ok: false; status: 400; error: string };
 
@@ -53,9 +58,11 @@ export function readRunForm(formData: FormData): RunForm {
     ok: true,
     files,
     selection: { provider: text(formData, "provider"), model: text(formData, "model") },
+    extractModel: text(formData, "extractModel"),
     jobId,
     criteria: criteriaRaw === undefined ? undefined : parseHrCriteriaJson(criteriaRaw),
     title: text(formData, "title"),
     jobDescription: text(formData, "jobDescription"),
+    includePool: text(formData, "includePool") === "true",
   };
 }

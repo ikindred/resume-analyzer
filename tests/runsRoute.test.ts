@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getPool: vi.fn() }));
 vi.mock("@/lib/queue/boss", () => ({ getBoss: vi.fn() }));
+vi.mock("@/lib/settings/settings", () => ({ loadEffectiveEnv: vi.fn(async () => process.env) }));
 
-import { POST as analyzePost } from "@/app/api/analyze/route";
-import { POST as rankPost } from "@/app/api/rank/route";
 import { GET as getRunRoute } from "@/app/api/runs/[id]/route";
 import { POST } from "@/app/api/runs/route";
 import { getPool } from "@/lib/db";
@@ -105,18 +104,24 @@ describe("POST /api/runs", () => {
           ["a.pdf", "application/pdf"],
           ["b.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
         ],
-        extra: { title: "Frontend engineer", jobDescription: "Build UIs." },
+        extra: {
+          title: "Frontend engineer",
+          jobDescription: "Build UIs.",
+          // `model` is the judge; extraction has its own (cheaper) model.
+          model: "claude-sonnet-5-5",
+          extractModel: "claude-haiku-5-5",
+        },
       }),
     );
 
     expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ runId: RUN, jobId: JOB, total: 2, rejected: [] });
+    expect(await res.json()).toEqual({ runId: RUN, jobId: JOB, total: 2, rejected: [], poolAdded: 0 });
 
     const job = fake.calls.find((c) => c.text.includes("INSERT INTO job_descriptions"))!;
     expect(job.values.slice(0, 2)).toEqual(["Frontend engineer", "Build UIs."]);
 
     const run = fake.calls.find((c) => c.text.includes("INSERT INTO screening_runs"))!;
-    expect(run.values).toEqual([JOB, "anthropic", "claude-haiku-5-5", "claude-haiku-5-5", expect.any(String), 2]);
+    expect(run.values).toEqual([JOB, "anthropic", "claude-haiku-5-5", "claude-sonnet-5-5", expect.any(String), 2]);
 
     const files = fake.calls.filter((c) => c.text.includes("INSERT INTO run_files"));
     expect(files).toHaveLength(2);
@@ -201,21 +206,6 @@ describe("POST /api/runs", () => {
 
     expect(res.status).toBe(500);
     expect(fake.calls.some((c) => c.text.includes("DELETE FROM screening_runs"))).toBe(true);
-  });
-});
-
-describe("retired endpoints", () => {
-  it("/api/rank and /api/analyze are shims over POST /api/runs", () => {
-    expect(rankPost).toBe(POST);
-    expect(analyzePost).toBe(POST);
-  });
-
-  it("/api/analyze takes a single `file` as a one-candidate run", async () => {
-    usePool();
-    useBoss();
-    const res = await analyzePost(makeRequest({ field: "file" }));
-    expect(res.status).toBe(202);
-    expect(((await res.json()) as { total: number }).total).toBe(1);
   });
 });
 

@@ -3,6 +3,8 @@ import type { ResumeAnalysis } from "@/lib/analyzeResume";
 
 vi.mock("@/lib/ingest/readResume", () => ({ readResume: vi.fn() }));
 vi.mock("@/lib/rag/embedResume", () => ({ embedResume: vi.fn() }));
+// Settings come from the DB in production; these tests only care about the records writes.
+vi.mock("@/lib/settings/settings", () => ({ loadEffectiveEnv: vi.fn(async () => process.env) }));
 
 import { readResume } from "@/lib/ingest/readResume";
 import { embedResume } from "@/lib/rag/embedResume";

@@ -10,7 +10,7 @@ import pLimit, { type LimitFunction } from "p-limit";
 import type { Pool } from "pg";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import { getScreeningConcurrency } from "@/lib/ingest/limits";
-import { isProviderId, type ModelSelection } from "@/lib/llm/providers";
+import { isProviderId, type ModelSelection, type ProviderId } from "@/lib/llm/providers";
 import { screenJobSchema } from "@/lib/queue/jobs";
 import { embedJobRequirements } from "@/lib/rag/jobRequirements";
 import { embedResume } from "@/lib/rag/embedResume";
@@ -30,6 +30,7 @@ import { evaluateFactsGates, type FactsGateResult } from "@/lib/scoring/factsGat
 import type { ResumeFacts } from "@/lib/scoring/facts";
 import { computeRankScore } from "@/lib/scoring/rankScore";
 import { extractResumeBody } from "@/lib/screening/analyzeResumeText";
+import { fetchAnchors, isCalibrationOn, type CalibrationAnchor } from "@/lib/screening/calibration";
 import { judgeRequirement, judgeYoe, type Judgement } from "@/lib/screening/judge";
 import { summarizeApplication, type ApplicationNarrative } from "@/lib/screening/summarize";
 import { applyVisionName } from "@/lib/screening/visionName";
@@ -116,6 +117,16 @@ interface JudgeContext {
   applicationId: string;
 }
 
+/** Calibration is optional: a failed lookup is logged and the judge runs without anchors. */
+async function loadAnchors(ctx: JudgeContext, requirement: Requirement): Promise<CalibrationAnchor[]> {
+  try {
+    return await fetchAnchors(ctx.pool, { requirementId: requirement.id, applicationId: ctx.applicationId });
+  } catch (err) {
+    console.error("[screening] calibration anchors failed", requirement.id, err);
+    return [];
+  }
+}
+
 function judgeOne(ctx: JudgeContext, requirement: Requirement): Promise<Judged> {
   return limitModelCalls(async () => {
     if (requirement.kind === "yoe") {
@@ -127,12 +138,14 @@ function judgeOne(ctx: JudgeContext, requirement: Requirement): Promise<Judged> 
       requirementId: requirement.id,
       label: requirement.label,
     });
+    const anchors = isCalibrationOn() && chunks.length > 0 ? await loadAnchors(ctx, requirement) : [];
     const judgement = await judgeRequirement({
       requirement: { ...requirement },
       chunks,
       selection: ctx.selection,
       runId: ctx.runId,
       applicationId: ctx.applicationId,
+      anchors,
     });
     const tagById = new Map(chunks.map((c) => [c.id, c.tag] as const));
     const tags = judgement.evidenceChunkIds.flatMap((id) => {
@@ -143,33 +156,26 @@ function judgeOne(ctx: JudgeContext, requirement: Requirement): Promise<Judged> 
   });
 }
 
-export async function screenRunFile(pool: Pool, runFileId: string): Promise<ScreenOutcome> {
-  const job = await getRunFileJob(pool, runFileId);
-  if (!job || job.status !== "queued") return { status: "skipped" };
-  await markRunRunning(pool, job.runId);
+type Prepared =
+  | { ok: true; candidateId: string; resumeId: string; facts: Partial<ResumeFacts> | null }
+  | { ok: false; error: string };
 
-  const fail = async (error: string): Promise<ScreenOutcome> => {
-    await failRunFile(pool, runFileId, error);
-    return { status: "failed", error };
-  };
-
-  if (!job.content || !job.jobDescriptionId) {
-    return fail("The uploaded file or its job is no longer available.");
-  }
-  if (!isProviderId(job.provider)) return fail("The run uses an unsupported provider.");
-  const selection: ModelSelection = { provider: job.provider, model: job.judgeModel };
-
-  const { requirements, criteria } = await loadRequirements(pool, job.jobDescriptionId);
-  if (requirements.length === 0) return fail("This job has no requirements to screen against.");
-
-  const loaded = await loadOrReadResume(new File([new Uint8Array(job.content)], job.fileName), pool);
-  if (!loaded.ok) return fail(loaded.error);
+/** An uploaded file: read, extract, persist, embed. A transient failure throws so the job retries. */
+async function ingestUpload(
+  pool: Pool,
+  job: RunFileJob,
+  content: Buffer,
+  jobId: string,
+  provider: ProviderId,
+): Promise<Prepared> {
+  const loaded = await loadOrReadResume(new File([new Uint8Array(content)], job.fileName), pool);
+  if (!loaded.ok) return { ok: false, error: loaded.error };
 
   const body = loaded.cached
     ? fromStoredBody(loaded.cached)
     : await extractResumeBody(loaded.text, {
         fileName: job.fileName,
-        provider: job.provider,
+        provider,
         model: job.extractModel,
         runId: job.runId,
       });
@@ -182,24 +188,78 @@ export async function screenRunFile(pool: Pool, runFileId: string): Promise<Scre
 
   // Both are no-ops when already embedded; a failure throws so the job retries.
   await embedResume(pool, record.resumeId, { ctx: { runId: job.runId } });
-  await embedJobRequirements(pool, job.jobDescriptionId);
+  await embedJobRequirements(pool, jobId);
 
   const stored = await pool.query<{ facts: Partial<ResumeFacts> | null }>(
     "SELECT facts FROM resumes WHERE id = $1",
     [record.resumeId],
   );
-  const facts = stored.rows[0]?.facts ?? null;
+  return {
+    ok: true,
+    candidateId: record.candidateId,
+    resumeId: record.resumeId,
+    facts: stored.rows[0]?.facts ?? null,
+  };
+}
+
+/**
+ * A talent pool entry: the resume and its chunks already exist, so nothing is read, extracted or
+ * embedded here (the job's requirement embeddings were completed when the run was created). Retention
+ * is checked again because the run may sit in the queue.
+ */
+async function loadPoolResume(pool: Pool, resumeId: string): Promise<Prepared> {
+  const res = await pool.query<{
+    candidate_id: string;
+    facts: Partial<ResumeFacts> | null;
+    indexed: boolean;
+  }>(
+    `SELECT r.candidate_id, r.facts, r.embedding_model IS NOT NULL AS indexed
+       FROM resumes r JOIN candidates c ON c.id = r.candidate_id
+      WHERE r.id = $1 AND (c.retain_until IS NULL OR c.retain_until >= CURRENT_DATE)`,
+    [resumeId],
+  );
+  const row = res.rows[0];
+  if (!row) return { ok: false, error: "This applicant's record is no longer available." };
+  if (!row.indexed) return { ok: false, error: "This applicant's resume is not indexed yet." };
+  return { ok: true, candidateId: row.candidate_id, resumeId, facts: row.facts };
+}
+
+export async function screenRunFile(pool: Pool, runFileId: string): Promise<ScreenOutcome> {
+  const job = await getRunFileJob(pool, runFileId);
+  if (!job || job.status !== "queued") return { status: "skipped" };
+  await markRunRunning(pool, job.runId);
+
+  const fail = async (error: string): Promise<ScreenOutcome> => {
+    await failRunFile(pool, runFileId, error);
+    return { status: "failed", error };
+  };
+
+  if (!job.jobDescriptionId || (!job.content && !job.resumeId)) {
+    return fail("The uploaded file or its job is no longer available.");
+  }
+  if (!isProviderId(job.provider)) return fail("The run uses an unsupported provider.");
+  const selection: ModelSelection = { provider: job.provider, model: job.judgeModel };
+
+  const { requirements, criteria } = await loadRequirements(pool, job.jobDescriptionId);
+  if (requirements.length === 0) return fail("This job has no requirements to screen against.");
+
+  const prepared = job.resumeId
+    ? await loadPoolResume(pool, job.resumeId)
+    : await ingestUpload(pool, job, job.content as Buffer, job.jobDescriptionId, job.provider);
+  if (!prepared.ok) return fail(prepared.error);
+  const { candidateId, resumeId, facts } = prepared;
 
   const application = await ensureApplication(pool, {
-    candidateId: record.candidateId,
+    candidateId,
     jobDescriptionId: job.jobDescriptionId,
-    resumeId: record.resumeId,
+    resumeId,
     runId: job.runId,
+    source: job.resumeId ? "talent_pool" : "upload",
   });
 
   const ctx: JudgeContext = {
     pool,
-    resumeId: record.resumeId,
+    resumeId,
     facts,
     selection,
     runId: job.runId,
@@ -230,8 +290,8 @@ export async function screenRunFile(pool: Pool, runFileId: string): Promise<Scre
   );
 
   return saveResult(pool, job, {
-    candidateId: record.candidateId,
-    resumeId: record.resumeId,
+    candidateId,
+    resumeId,
     applicationId: application.id,
     rankScore: rank.score,
     gated: rank.gated,

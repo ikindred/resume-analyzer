@@ -55,6 +55,7 @@ const job = (over: Record<string, unknown> = {}) => ({
   fileName: "jane.pdf",
   status: "queued" as const,
   content: Buffer.from("pdf"),
+  resumeId: null as string | null,
   jobDescriptionId: "job-1",
   provider: "anthropic",
   extractModel: "claude-haiku-5-5",
@@ -288,8 +289,61 @@ describe("screenRunFile", () => {
   });
 });
 
+describe("screenRunFile for a talent pool entry", () => {
+  const poolJob = () => job({ content: null, resumeId: "res-9" });
+  const poolHandler = (row: Record<string, unknown> | null): RowHandler => (call, index) =>
+    call.text.includes("FROM resumes r JOIN candidates") ? (row ? [row] : []) : handler(call, index);
+
+  beforeEach(() => {
+    getJob.mockResolvedValue(poolJob());
+  });
+
+  it("judges the stored resume with no read, extraction or embedding, and marks the source", async () => {
+    const { pool } = fakePool(poolHandler({ candidate_id: "cand-9", facts, indexed: true }));
+
+    const outcome = await screenRunFile(pool, FILE);
+
+    expect(outcome).toEqual({ status: "done", applicationId: "app-1" });
+    expect(read).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
+    expect(vi.mocked(embedResume)).not.toHaveBeenCalled();
+    expect(vi.mocked(embedJobRequirements)).not.toHaveBeenCalled();
+
+    expect(vi.mocked(ensureApplication)).toHaveBeenCalledWith(
+      pool,
+      expect.objectContaining({ candidateId: "cand-9", resumeId: "res-9", runId: "run-1", source: "talent_pool" }),
+    );
+    expect(retrieve.mock.calls.every((c) => c[1].resumeId === "res-9")).toBe(true);
+    const operations = invoke.mock.calls.map((c) => (c[0] as { ctx: { operation: string } }).ctx.operation);
+    expect(operations.sort()).toEqual(["judge", "summary"]);
+    expect(upsert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ candidateId: "cand-9", resumeId: "res-9" }),
+    );
+  });
+
+  it("fails the file when the applicant is gone or past retention", async () => {
+    const { pool } = fakePool(poolHandler(null));
+    expect(await screenRunFile(pool, FILE)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("no longer available"),
+    });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("fails the file when the resume was never indexed (nothing to retrieve, and it must not embed)", async () => {
+    const { pool } = fakePool(poolHandler({ candidate_id: "cand-9", facts, indexed: false }));
+    expect(await screenRunFile(pool, FILE)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("not indexed"),
+    });
+    expect(vi.mocked(embedResume)).not.toHaveBeenCalled();
+  });
+});
+
 describe("handleScreenJob", () => {
-  const attempt = (retryCount: number) => ({ retryCount, retryLimit: 2 });
+  const attempt =(retryCount: number) => ({ retryCount, retryLimit: 2 });
 
   it("rethrows while retries remain", async () => {
     const { pool } = fakePool(handler);

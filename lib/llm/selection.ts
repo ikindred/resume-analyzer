@@ -25,7 +25,10 @@ function clean(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function envProvider(env: NodeJS.ProcessEnv): ProviderId {
+/** `process.env` or any plain object (the settings overlay builds one). */
+type EnvLike = Record<string, string | undefined>;
+
+function envProvider(env: EnvLike): ProviderId {
   const raw = clean(env.DEFAULT_PROVIDER);
   if (raw === undefined) return FALLBACK_PROVIDER;
   if (!isProviderId(raw)) {
@@ -37,7 +40,7 @@ function envProvider(env: NodeJS.ProcessEnv): ProviderId {
 function defaultModelFor(
   provider: ProviderId,
   role: ModelRole,
-  env: NodeJS.ProcessEnv,
+  env: EnvLike,
 ): string {
   const configuredProvider = clean(env.DEFAULT_PROVIDER);
   const key = role === "extract" ? "DEFAULT_EXTRACT_MODEL" : "DEFAULT_JUDGE_MODEL";
@@ -60,7 +63,7 @@ function defaultModelFor(
 export function resolveSelection(
   input: SelectionInput | undefined,
   role: ModelRole,
-  env: NodeJS.ProcessEnv = process.env,
+  env: EnvLike = process.env,
 ): ModelSelection {
   const reqProvider = clean(input?.provider);
   const reqModel = clean(input?.model);

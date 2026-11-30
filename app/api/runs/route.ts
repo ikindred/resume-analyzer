@@ -20,17 +20,25 @@ export async function POST(request: Request) {
     const result = await startRun(getPool(), {
       files: form.files,
       selection: form.selection,
+      extractModel: form.extractModel,
       jobId: form.jobId,
       criteria: form.criteria,
       title: form.title,
       jobDescription: form.jobDescription,
+      includePool: form.includePool,
     });
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
     return NextResponse.json(
-      { runId: result.runId, jobId: result.jobId, total: result.total, rejected: result.rejected },
+      {
+        runId: result.runId,
+        jobId: result.jobId,
+        total: result.total,
+        rejected: result.rejected,
+        poolAdded: result.poolAdded,
+      },
       { status: 202 },
     );
   } catch (err) {

@@ -2,20 +2,81 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Space-separated RGB triplets so Tailwind can apply alpha. Light values = docs/v2/design/README.md. */
 :root {
-  --background: #f1f5f9;
-  --foreground: #0f172a;
+  --ground: 244 246 249;
+  --surface: 255 255 255;
+  --fg: 11 27 46;
+  --body: 51 65 85;
+  --muted: 91 107 127;
+  --line: 227 232 239;
+  --line-strong: 213 220 229;
+  --divider: 238 241 245;
+  --subtle: 238 242 247;
+  --track: 232 237 243;
+  --primary: 11 27 46;
+  --on-primary: 255 255 255;
+  --accent: 20 184 166;
+  --accent-text: 15 118 110;
+  --accent-soft: 230 247 244;
+  --accent-deep: 11 90 84;
+  --gate: 180 83 9;
+  --gate-soft: 254 243 226;
+  --gate-text: 146 64 14;
+  --ok-soft: 220 252 231;
+  --ok-text: 22 101 52;
+  --info-soft: 219 234 254;
+  --info-text: 30 64 175;
+  --danger-soft: 255 228 230;
+  --danger-text: 159 18 57;
 }
 
 .dark {
-  --background: #0a1628;
-  --foreground: #f1f5f9;
+  --ground: 7 17 31;
+  --surface: 15 31 51;
+  --fg: 232 238 245;
+  --body: 203 213 225;
+  --muted: 148 163 184;
+  --line: 36 56 82;
+  --line-strong: 52 74 102;
+  --divider: 28 45 68;
+  --subtle: 30 48 72;
+  --track: 36 56 82;
+  --primary: 20 184 166;
+  --on-primary: 11 27 46;
+  --accent: 20 184 166;
+  --accent-text: 94 234 212;
+  --accent-soft: 14 52 56;
+  --accent-deep: 153 246 228;
+  --gate: 245 158 11;
+  --gate-soft: 58 38 14;
+  --gate-text: 252 211 77;
+  --ok-soft: 20 55 38;
+  --ok-text: 134 239 172;
+  --info-soft: 23 37 84;
+  --info-text: 147 197 253;
+  --danger-soft: 69 20 36;
+  --danger-text: 253 164 175;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  color: rgb(var(--fg));
+  background: rgb(var(--ground));
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--accent-text));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @layer utilities {

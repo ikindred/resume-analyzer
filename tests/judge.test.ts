@@ -126,6 +126,30 @@ describe("judgeRequirement", () => {
     expect(out.rating).toBe(4);
   });
 
+  it("leaves the system prompt untouched without anchors, and appends them after the rules with them", async () => {
+    invokeStructured.mockResolvedValue({
+      data: { rating: 4, confidence: 0.8, chunkIds: [11], rationale: "ok" },
+      usage: null,
+    });
+
+    await judgeRequirement({ requirement, chunks, selection });
+    await judgeRequirement({
+      requirement,
+      chunks,
+      selection,
+      anchors: [{ label: "React", rating: 4, evidence: ["Built React apps."] }],
+    });
+
+    const plain = (invokeStructured.mock.calls[0][0] as { system: string }).system;
+    const anchored = (invokeStructured.mock.calls[1][0] as { system: string }).system;
+    expect(plain).toBe(buildJudgeSystemPrompt());
+    expect(anchored.startsWith(buildJudgeSystemPrompt())).toBe(true);
+    expect(anchored).toContain("Calibration examples");
+    expect(anchored).toContain('Evidence: "Built React apps."');
+    // The anchors never reach the user message that carries the chunks being judged.
+    expect((invokeStructured.mock.calls[1][0] as { user: string }).user).not.toContain("Calibration");
+  });
+
   it("propagates model errors so the caller can fail the file", async () => {
     invokeStructured.mockRejectedValue(new Error("boom"));
     await expect(judgeRequirement({ requirement, chunks, selection })).rejects.toThrow("boom");

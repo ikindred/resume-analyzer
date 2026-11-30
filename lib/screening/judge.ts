@@ -8,6 +8,7 @@ import type { ModelSelection } from "@/lib/llm/providers";
 import { invokeStructured } from "@/lib/llm/structured";
 import type { RetrievedChunk } from "@/lib/rag/retrieve";
 import { judgeWire, type JudgeWire } from "@/lib/schemas/judge";
+import { buildAnchorSection, type CalibrationAnchor } from "@/lib/screening/calibration";
 
 export const JUDGE_MAX_TOKENS = 600;
 export const RATIONALE_MAX_WORDS = 30;
@@ -93,6 +94,8 @@ export interface JudgeInput {
   selection: ModelSelection;
   runId?: string;
   applicationId?: string;
+  /** Few-shot calibration examples (`CALIBRATION=on`); part of the cached system prompt. */
+  anchors?: ReadonlyArray<CalibrationAnchor>;
 }
 
 export async function judgeRequirement(input: JudgeInput): Promise<Judgement> {
@@ -100,7 +103,7 @@ export async function judgeRequirement(input: JudgeInput): Promise<Judgement> {
 
   const { data } = await invokeStructured({
     schema: judgeWire,
-    system: buildJudgeSystemPrompt(),
+    system: buildJudgeSystemPrompt() + buildAnchorSection(input.anchors ?? []),
     user: buildJudgeUserPrompt(input.requirement, input.chunks),
     ctx: {
       operation: "judge",

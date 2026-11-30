@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hrCriteriaWire } from "@/lib/schemas/criteria";
-import { interviewQuestionsWire } from "@/lib/schemas/interviewQuestions";
+import { groundedQuestionsWire } from "@/lib/schemas/interviewQuestions";
 import {
   normalizeResumeBody,
   resumeBodyWire,
@@ -228,13 +228,15 @@ describe("hrCriteriaWire", () => {
   });
 });
 
-describe("interviewQuestionsWire", () => {
-  it("accepts questions and rejects a missing field", () => {
+describe("groundedQuestionsWire", () => {
+  it("accepts questions that name a requirement and rejects a missing field", () => {
     expect(
-      interviewQuestionsWire.safeParse({ questions: [{ topic: "t", question: "q", why: "w" }] }).success,
+      groundedQuestionsWire.safeParse({
+        questions: [{ requirementRef: "R1", topic: "t", question: "q", why: "w" }],
+      }).success,
     ).toBe(true);
     expect(
-      interviewQuestionsWire.safeParse({ questions: [{ topic: "t", question: "q" }] }).success,
+      groundedQuestionsWire.safeParse({ questions: [{ topic: "t", question: "q", why: "w" }] }).success,
     ).toBe(false);
   });
 });

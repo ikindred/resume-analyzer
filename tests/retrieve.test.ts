@@ -1,6 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { keywordQuery, retrieveEvidence, rrfMerge } from "@/lib/rag/retrieve";
+import { keywordQuery, retrieveEvidence, rrfMerge, rrfScores } from "@/lib/rag/retrieve";
 import { fakeDb } from "./helpers/fakeDb";
+
+describe("rrfScores", () => {
+  it("sums 1 / (k + rank) over the lists an id appears in, counting a repeated id once", () => {
+    const scores = rrfScores([[1, 2, 1], [2]]);
+    expect(scores.get(1)).toBeCloseTo(1 / 61);
+    expect(scores.get(2)).toBeCloseTo(1 / 62 + 1 / 61);
+    expect(scores.size).toBe(2);
+  });
+
+  it("honours a custom k and returns an empty map for no lists", () => {
+    expect(rrfScores([[7]], 0).get(7)).toBe(1);
+    expect(rrfScores([]).size).toBe(0);
+  });
+
+  it("agrees with rrfMerge on the order (best score first)", () => {
+    const lists = [[1, 2, 3], [3, 4]];
+    const byScore = Array.from(rrfScores(lists).entries())
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .map(([id]) => id);
+    expect(rrfMerge(lists, { limit: 10 })).toEqual(byScore);
+  });
+});
 
 describe("rrfMerge", () => {
   it("keeps the order of a single list", () => {
