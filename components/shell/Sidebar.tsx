@@ -32,6 +32,15 @@ export function Sidebar({ providerLabel, modelLabel }: SidebarProps) {
 
       <NavLinks />
 
+      <form action="/auth/signout" method="post">
+        <button
+          type="submit"
+          className="flex min-h-11 w-full items-center rounded-lg px-3 text-sm font-medium text-slate-300 transition hover:bg-ink-800/60 hover:text-white"
+        >
+          Sign out
+        </button>
+      </form>
+
       <div className="hidden items-end justify-between gap-3 md:mt-auto md:flex">
         <div className="min-w-0 flex-1 rounded-xl bg-ink-700 p-3 text-xs leading-normal">
           <div className="text-slate-400">Active model</div>
