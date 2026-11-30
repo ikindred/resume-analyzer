@@ -265,8 +265,8 @@ export function JobsManager({ jobs, initialEditId }: JobsManagerProps) {
         ) : null}
       </div>
 
-      <div className="min-w-0 flex-[2_1_380px]">
-        {editor ? (
+      {editor ? (
+        <div className="min-w-0 flex-[2_1_380px]">
           <JobEditor
             key={editor.mode === "edit" ? editor.id : "new"}
             target={editor}
@@ -278,12 +278,8 @@ export function JobsManager({ jobs, initialEditId }: JobsManagerProps) {
             }}
             onCancel={() => setEditor(null)}
           />
-        ) : (
-          <Card as="aside" className="p-5" aria-label="Job editor">
-            <p className="m-0 text-sm text-muted">Pick a job to edit, or add a new one.</p>
-          </Card>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
