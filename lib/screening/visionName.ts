@@ -8,10 +8,27 @@ interface Named {
   candidateName: string;
 }
 
-/** Prefers the vision-read heading name only when it has more name parts than the extracted one. */
+const MAX_NAME_WORDS = 5;
+const MAX_NAME_CHARS = 60;
+/** A vision model that declines ("I'm sorry, I can't help with that.") answers in prose, not a name. */
+const REFUSAL = /\b(sorry|can't|cannot|can not|unable|assist|help with|as an ai|not able)\b/i;
+/**
+ * Latin letters (with accents), then spaces, dots, apostrophes and hyphens: no digits, no commas.
+ * shortcut: a name in another script is not taken from the vision read; the text-extracted name stays.
+ */
+const NAME_SHAPE = /^[A-Za-zÀ-ɏ][A-Za-zÀ-ɏ.'’\- ]*$/;
+
+/** True for something that reads like a person's name, so a model refusal never becomes one. */
+export function isPlausibleName(value: string): boolean {
+  const name = value.trim();
+  if (!name || name.length > MAX_NAME_CHARS || wordCount(name) > MAX_NAME_WORDS) return false;
+  return NAME_SHAPE.test(name) && !REFUSAL.test(name);
+}
+
+/** Prefers the vision-read heading name only when it is a plausible name with more parts than the extracted one. */
 export function mergeVisionName<T extends Named>(analysis: T, visionName: string): T {
   const vision = visionName.trim();
-  if (!vision) return analysis;
+  if (!isPlausibleName(vision)) return analysis;
   if (wordCount(vision) <= wordCount(analysis.candidateName ?? "")) return analysis;
   return { ...analysis, candidateName: vision };
 }

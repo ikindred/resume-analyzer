@@ -5,6 +5,7 @@ import {
   deleteRun,
   failRunFile,
   finishRunFile,
+  getActiveRunId,
   getRun,
   getRunFileJob,
   insertRunFiles,
@@ -116,6 +117,21 @@ describe("finishRunFile", () => {
     await failRunFile(pool, "f1", "boom");
     expect(statements()[0]).toBe("BEGIN");
     expect(statements().slice(-1)[0]).toBe("COMMIT");
+  });
+});
+
+describe("getActiveRunId", () => {
+  it("looks for the newest unfinished run of the job", async () => {
+    const { db, calls } = fakeDb(() => [{ id: "run-9" }]);
+    expect(await getActiveRunId(db, "job-1")).toBe("run-9");
+    expect(calls[0].values).toEqual(["job-1"]);
+    expect(calls[0].text).toContain("status IN ('queued', 'running')");
+    expect(calls[0].text).toContain("ORDER BY created_at DESC");
+  });
+
+  it("answers null when every run of the job has finished", async () => {
+    const { db } = fakeDb(() => []);
+    expect(await getActiveRunId(db, "job-1")).toBeNull();
   });
 });
 

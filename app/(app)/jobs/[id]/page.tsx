@@ -9,6 +9,7 @@ import { getPool } from "@/lib/db";
 import { formatMoney, PHP_RATE_HINT, relativeTime } from "@/lib/format";
 import { loadPageData } from "@/lib/pageData";
 import { getJobOverview } from "@/lib/records/jobs";
+import { getActiveRunId } from "@/lib/records/runs";
 import { getShortlist } from "@/lib/records/shortlist";
 import { SHORTLIST_MIN_SCORE, summarizeShortlist } from "@/lib/records/shortlistStats";
 import { isUuid } from "@/lib/screening/runForm";
@@ -27,12 +28,13 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
 
   const result = await loadPageData("job", async () => {
     const db = getPool();
-    const [overview, shortlist, settings] = await Promise.all([
+    const [overview, shortlist, settings, activeRunId] = await Promise.all([
       getJobOverview(db, params.id),
       getShortlist(db, params.id),
       getEffectiveSettings(),
+      getActiveRunId(db, params.id),
     ]);
-    return { overview, shortlist, settings };
+    return { overview, shortlist, settings, activeRunId };
   });
 
   if (!result.ok) {
@@ -42,11 +44,12 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
       </Notice>
     );
   }
-  const { overview, shortlist, settings } = result.data;
+  const { overview, shortlist, settings, activeRunId } = result.data;
   if (!overview) notFound();
 
   const stats = summarizeShortlist(shortlist.items);
-  const runId = isUuid(searchParams.runId) ? searchParams.runId : null;
+  // An unfinished run is picked up even without ?runId=, so a closed tab never leaves it stalled.
+  const runId = isUuid(searchParams.runId) ? searchParams.runId : activeRunId;
   const costHint =
     settings.usdToPhp === null
       ? PHP_RATE_HINT
