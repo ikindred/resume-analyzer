@@ -35,6 +35,16 @@ const ITEMS: ReadonlyArray<NavItem> = [
     ),
   },
   {
+    href: "/screen",
+    label: "Screen resumes",
+    isActive: (p) => p === "/screen" || p.startsWith("/screen/"),
+    icon: (
+      <svg {...ICON}>
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+    ),
+  },
+  {
     href: "/talent-pool",
     label: "Talent pool",
     isActive: (p) => p.startsWith("/talent-pool"),
@@ -44,16 +54,6 @@ const ITEMS: ReadonlyArray<NavItem> = [
         <path d="M2 21c0-4 3-6 7-6s7 2 7 6" />
         <circle cx="18" cy="8" r="3" />
         <path d="M22 19c0-2.5-1.5-4-4-4.5" />
-      </svg>
-    ),
-  },
-  {
-    href: "/screenings/new",
-    label: "New screening",
-    isActive: (p) => p.startsWith("/screenings"),
-    icon: (
-      <svg {...ICON}>
-        <path d="M12 5v14M5 12h14" />
       </svg>
     ),
   },

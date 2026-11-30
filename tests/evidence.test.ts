@@ -36,11 +36,11 @@ describe("getEvidenceChunks", () => {
 });
 
 const handler: RowHandler = (call) => {
-  if (call.text.includes("JOIN job_descriptions j")) {
+  if (call.text.includes("JOIN job_descriptions j ON j.id = a.job_description_id")) {
     return [{ job_description_id: "job-1", candidate_id: "cand-a1", title: "Senior Dev" }];
   }
   if (call.text.includes("FROM job_requirements")) {
-    return [{ id: "r1", ordinal: 1, label: "React", kind: "must", weight: 5 }];
+    return [{ id: "r1", ordinal: 1, label: "React", kind: "must", weight: 5, version: 1, current_version: 1 }];
   }
   if (call.text.includes("JOIN candidates c")) {
     return [

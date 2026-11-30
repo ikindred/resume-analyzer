@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { DeleteCandidateDialog } from "@/components/candidate/DeleteCandidateDialog";
 import { Button, Chip, Input, Notice, Select, ToggleChip } from "@/components/ui";
 import { formatYears, relativeTime } from "@/lib/format";
 import {
@@ -92,9 +93,10 @@ interface PoolCardProps {
   canAdd: boolean;
   adding: boolean;
   onAdd: (card: CardData) => void;
+  onDelete: (card: CardData) => void;
 }
 
-function PoolCard({ card, canAdd, adding, onAdd }: PoolCardProps) {
+function PoolCard({ card, canAdd, adding, onAdd, onDelete }: PoolCardProps) {
   return (
     <li className="flex flex-wrap items-start gap-[18px] rounded-card border border-line bg-surface px-5 py-[18px]">
       <div className="w-[58px] shrink-0 text-center">
@@ -163,6 +165,9 @@ function PoolCard({ card, canAdd, adding, onAdd }: PoolCardProps) {
             Open profile
           </Button>
         ) : null}
+        <Button variant="danger" onClick={() => onDelete(card)} aria-label={`Delete ${card.name}`} className="text-[13px]">
+          Delete…
+        </Button>
       </div>
     </li>
   );
@@ -183,6 +188,8 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addingKey, setAddingKey] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
 
   const jobTitle = jobs.find((j) => j.id === jobId)?.title ?? "";
 
@@ -231,10 +238,11 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
     }
   }
 
-  const cards =
+  const allCards =
     hits !== null
       ? hits.map(hitToCard)
       : filterPool(candidates, { query: applied, ...filters }).map(candidateToCard);
+  const cards = allCards.filter((card) => !removed.has(card.key));
 
   const toggle = (key: keyof ToggleFilters) => (value: boolean) => {
     const next = { ...filters, [key]: value };
@@ -309,6 +317,18 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
           {notice}
         </Notice>
       ) : null}
+      {deleting ? (
+        <DeleteCandidateDialog
+          candidateId={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={(event) => {
+            if (event.kind === "candidate") setRemoved(new Set(removed).add(deleting));
+            setNotice(event.kind === "candidate" ? "Candidate deleted." : "Resume deleted. The candidate record stays.");
+            setDeleting(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
       <p id="pool-add-note" className="m-0 text-xs text-muted">
         {jobId
           ? `Adds the candidate to "${jobTitle}" and screens them against its requirements. Their resume is not re-processed.`
@@ -333,6 +353,7 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
                 canAdd={Boolean(jobId)}
                 adding={addingKey === card.key}
                 onAdd={add}
+                onDelete={(c) => setDeleting(c.key)}
               />
             ))}
           </ul>

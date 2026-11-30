@@ -16,6 +16,8 @@ export interface ShortlistRequirement {
   label: string;
   kind: string;
   weight: number;
+  /** Requirements version this row belongs to. */
+  version: number;
   /** Screened applications that rated this requirement >= MUST_MET_RATING. */
   metCount: number;
 }
@@ -70,7 +72,11 @@ export interface ShortlistItem {
   facts: ItemFacts;
   mustHaveAvg: number | null;
   mustMet: number;
+  /** Must-haves of the requirements version this application was scored on. */
   mustTotal: number;
+  /** Scored on a requirements version older than the job's: Re-score refreshes it. */
+  stale: boolean;
+  requirementsVersion: number;
   /** Narrative + gates written by the pipeline (or a v1 summary for legacy rows). */
   summary: unknown;
   /** Only with `detail`. */
@@ -80,7 +86,14 @@ export interface ShortlistItem {
 }
 
 export interface Shortlist {
+  /** The job's current requirements version. */
+  requirementsVersion: number;
+  /** Rows of the current version. */
   requirements: ShortlistRequirement[];
+  /** Rows of older versions, only when some application is still stale (their scores point at them). */
+  olderRequirements: ShortlistRequirement[];
+  /** Screened applications scored on an older version. */
+  staleCount: number;
   items: ShortlistItem[];
 }
 
@@ -99,6 +112,20 @@ interface RequirementRow {
   label: string;
   kind: string;
   weight: number;
+  version: number;
+  current_version: number;
+}
+
+function toShortlistRequirement(row: RequirementRow, metCount: number): ShortlistRequirement {
+  return {
+    id: row.id,
+    ordinal: row.ordinal,
+    label: row.label,
+    kind: row.kind,
+    weight: row.weight,
+    version: row.version,
+    metCount,
+  };
 }
 
 interface ApplicationRow {
@@ -114,6 +141,7 @@ interface ApplicationRow {
   recruiter_rating: number | null;
   source: string;
   summary: unknown;
+  requirements_version: number | null;
   created_at: Date;
   file_name: string | null;
   latest_title: string | null;
@@ -135,9 +163,13 @@ export async function getShortlist(
   jobId: string,
   options: ShortlistOptions = {},
 ): Promise<Shortlist> {
-  const requirements = await db.query<RequirementRow>(
-    `SELECT id, ordinal, label, kind, weight
-       FROM job_requirements WHERE job_description_id = $1 ORDER BY ordinal`,
+  // Every version's rows: an application scored before a requirement edit still points at old rows.
+  const requirementsQuery = db.query<RequirementRow>(
+    `SELECT r.id, r.ordinal, r.label, r.kind, r.weight, r.version,
+            j.requirements_version AS current_version
+       FROM job_requirements r JOIN job_descriptions j ON j.id = r.job_description_id
+      WHERE r.job_description_id = $1
+      ORDER BY r.version DESC, r.ordinal`,
     [jobId],
   );
 
@@ -160,9 +192,9 @@ export async function getShortlist(
   }
 
   // Applications without a score are in flight (created before judging) and stay out of the list.
-  const apps = await db.query<ApplicationRow>(
+  const appsQuery = db.query<ApplicationRow>(
     `SELECT a.id, a.candidate_id, a.resume_id, c.full_name, c.email, c.phone, a.status,
-            a.rank_score, a.gated, a.recruiter_rating, a.source, a.summary, a.created_at,
+            a.rank_score, a.gated, a.recruiter_rating, a.source, a.summary, a.requirements_version, a.created_at,
             r.file_name, r.facts, r.extracted #>> '{experience,0,title}' AS latest_title,
             ${extractedColumn}
        FROM applications a
@@ -174,7 +206,7 @@ export async function getShortlist(
     params,
   );
 
-  const scores = await db.query<ScoreRow>(
+  const scoresQuery = db.query<ScoreRow>(
     `SELECT cs.application_id, cs.requirement_id, cs.rating, cs.confidence,
             cs.evidence_chunk_ids, cs.rationale
        FROM criterion_scores cs JOIN applications a ON a.id = cs.application_id
@@ -182,8 +214,17 @@ export async function getShortlist(
     scoreParams,
   );
 
+  // Three independent reads: one round trip of latency instead of three.
+  const [requirements, apps, scores] = await Promise.all([requirementsQuery, appsQuery, scoresQuery]);
+  const currentVersion = requirements.rows[0]?.current_version ?? 1;
+  const currentRequirements = requirements.rows.filter((r) => r.version === currentVersion);
+
   const requirementById = new Map<string, RequirementRow>();
   requirements.rows.forEach((r) => requirementById.set(r.id, r));
+  const mustTotalByVersion = new Map<number, number>();
+  requirements.rows.forEach((r) => {
+    if (r.kind === "must") mustTotalByVersion.set(r.version, (mustTotalByVersion.get(r.version) ?? 0) + 1);
+  });
 
   const criteriaByApp = new Map<string, ShortlistCriterion[]>();
   scores.rows.forEach((row) => {
@@ -199,7 +240,6 @@ export async function getShortlist(
     criteriaByApp.set(row.application_id, list);
   });
 
-  const mustTotal = requirements.rows.filter((r) => r.kind === "must").length;
   const metCount = new Map<string, number>();
 
   const unranked = apps.rows.map((app) => {
@@ -235,10 +275,9 @@ export async function getShortlist(
     ),
   );
 
-  return {
-    requirements: requirements.rows.map((r) => ({ ...r, metCount: metCount.get(r.id) ?? 0 })),
-    items: ranked.map((entry, index) => {
+  const items: ShortlistItem[] = ranked.map((entry, index) => {
       const { app } = entry;
+      const appVersion = app.requirements_version ?? 1;
       return {
         rank: index + 1,
         applicationId: app.id,
@@ -259,12 +298,25 @@ export async function getShortlist(
         facts: entry.facts,
         mustHaveAvg: entry.mustHaveAvg,
         mustMet: entry.mustMet,
-        mustTotal,
+        mustTotal: mustTotalByVersion.get(appVersion) ?? 0,
+        stale: appVersion < currentVersion,
+        requirementsVersion: appVersion,
         summary: app.summary,
         ...(options.detail || options.detailFor === app.id
           ? { criteria: entry.criteria, body: app.extracted ?? {} }
           : {}),
       };
-    }),
+  });
+
+  const staleCount = items.filter((item) => item.stale).length;
+  return {
+    requirementsVersion: currentVersion,
+    requirements: currentRequirements.map((r) => toShortlistRequirement(r, metCount.get(r.id) ?? 0)),
+    olderRequirements:
+      staleCount > 0
+        ? requirements.rows.filter((r) => r.version < currentVersion).map((r) => toShortlistRequirement(r, 0))
+        : [],
+    staleCount,
+    items,
   };
 }

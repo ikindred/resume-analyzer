@@ -22,7 +22,10 @@ export interface ApplicationDetail {
   job: { id: string; title: string };
   /** Includes `criteria` and `body`. */
   item: ShortlistItem;
+  /** The requirements this application was scored on (older rows when it is stale). */
   requirements: ShortlistRequirement[];
+  /** The job's current version; differs from `item.requirementsVersion` when stale. */
+  currentRequirementsVersion: number;
   passedCount: number;
   screenedCount: number;
   chunks: EvidenceChunk[];
@@ -65,7 +68,10 @@ export async function getApplicationDetail(
   return {
     job: { id: row.job_description_id, title: row.title?.trim() || "Untitled job" },
     item,
-    requirements: shortlist.requirements,
+    requirements: item.stale
+      ? shortlist.olderRequirements.filter((r) => r.version === item.requirementsVersion)
+      : shortlist.requirements,
+    currentRequirementsVersion: shortlist.requirementsVersion,
     passedCount: shortlist.items.filter((i) => !i.gated).length,
     screenedCount: shortlist.items.length,
     chunks,

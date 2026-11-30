@@ -14,7 +14,6 @@ import { fakePool, type RowHandler } from "./helpers/fakeDb";
 
 const JOB = "22222222-2222-2222-2222-222222222222";
 const RUN = "33333333-3333-3333-3333-333333333333";
-const CRITERIA = JSON.stringify({ mustHaveSkills: ["React"] });
 const SELECTION = { provider: "anthropic", model: "claude-haiku-5-5" };
 
 interface FormOptions {
@@ -29,12 +28,15 @@ function makeRequest(options: FormOptions = {}): Request {
   const form = new FormData();
   files.forEach(([name, type]) => form.append(field, new File(["resume"], name, { type })));
   if (consent) form.append("consent", "true");
-  Object.entries({ criteria: CRITERIA, ...SELECTION, ...extra }).forEach(([k, v]) => form.append(k, v));
+  Object.entries({ jobId: JOB, ...SELECTION, ...extra }).forEach(([k, v]) => form.append(k, v));
   return new Request("http://localhost/api/runs", { method: "POST", body: form });
 }
 
 const baseHandler: RowHandler = (call, index) => {
-  if (call.text.includes("INSERT INTO job_descriptions")) return [{ id: JOB }];
+  // The open job the run screens against: version 3, four requirements.
+  if (call.text.includes("FROM job_descriptions j WHERE j.id")) {
+    return [{ status: "open", requirements_version: 3, n: 4 }];
+  }
   if (call.text.includes("INSERT INTO screening_runs")) return [{ id: RUN }];
   if (call.text.includes("INSERT INTO run_files")) return [{ id: `file-${index}` }];
   return [];
@@ -86,15 +88,41 @@ describe("POST /api/runs", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("400s when the criteria produce no requirement", async () => {
+  it("400s without a jobId: Screen resumes never creates a job", async () => {
     const fake = usePool();
-    const res = await POST(makeRequest({ extra: { criteria: JSON.stringify({}) } }));
+    const form = new FormData();
+    form.append("files", new File(["resume"], "a.pdf", { type: "application/pdf" }));
+    form.append("consent", "true");
+    Object.entries(SELECTION).forEach(([k, v]) => form.append(k, v));
+    // Inline job fields are not part of the contract any more and change nothing.
+    form.append("title", "Sneaky job");
+    form.append("jobDescription", "Build UIs.");
+    form.append("criteria", JSON.stringify({ mustHaveSkills: ["React"] }));
+
+    const res = await POST(new Request("http://localhost/api/runs", { method: "POST", body: form }));
+
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toContain("at least one criterion");
-    expect(fake.calls.some((c) => c.text.includes("INSERT INTO job_descriptions"))).toBe(false);
+    expect(((await res.json()) as { error: string }).error).toContain("Pick a job");
+    expect(fake.calls.some((c) => c.text.includes("INSERT INTO"))).toBe(false);
   });
 
-  it("creates the job, run and files, queues one job per file and answers 202", async () => {
+  it("400s on an unknown, closed or archived job, or one with no requirements, before storing anything", async () => {
+    const cases: Array<[string, RowHandler, string]> = [
+      ["unknown", () => [], "does not exist"],
+      ["closed", () => [{ status: "closed", requirements_version: 1, n: 3 }], "closed"],
+      ["archived", () => [{ status: "archived", requirements_version: 1, n: 3 }], "archived"],
+      ["empty", () => [{ status: "open", requirements_version: 1, n: 0 }], "no requirements"],
+    ];
+    for (const [name, rows, message] of cases) {
+      const fake = usePool((call, i) => (call.text.includes("FROM job_descriptions j WHERE j.id") ? rows(call, i) : baseHandler(call, i)));
+      const res = await POST(makeRequest());
+      expect(res.status, name).toBe(400);
+      expect(((await res.json()) as { error: string }).error, name).toContain(message);
+      expect(fake.calls.some((c) => c.text.includes("INSERT INTO")), name).toBe(false);
+    }
+  });
+
+  it("creates the run and files, queues one job per file and answers 202", async () => {
     const fake = usePool();
     const send = useBoss();
 
@@ -105,8 +133,6 @@ describe("POST /api/runs", () => {
           ["b.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
         ],
         extra: {
-          title: "Frontend engineer",
-          jobDescription: "Build UIs.",
           // `model` is the judge; extraction has its own (cheaper) model.
           model: "claude-sonnet-5-5",
           extractModel: "claude-haiku-5-5",
@@ -117,11 +143,11 @@ describe("POST /api/runs", () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ runId: RUN, jobId: JOB, total: 2, rejected: [], poolAdded: 0 });
 
-    const job = fake.calls.find((c) => c.text.includes("INSERT INTO job_descriptions"))!;
-    expect(job.values.slice(0, 2)).toEqual(["Frontend engineer", "Build UIs."]);
-
+    // No job or requirement rows are written here, and the run snapshots the job's version (3).
+    expect(fake.calls.some((c) => c.text.includes("INSERT INTO job_descriptions"))).toBe(false);
+    expect(fake.calls.some((c) => c.text.includes("job_requirements") && !c.text.includes("SELECT"))).toBe(false);
     const run = fake.calls.find((c) => c.text.includes("INSERT INTO screening_runs"))!;
-    expect(run.values).toEqual([JOB, "anthropic", "claude-haiku-5-5", "claude-sonnet-5-5", expect.any(String), 2]);
+    expect(run.values).toEqual([JOB, "anthropic", "claude-haiku-5-5", "claude-sonnet-5-5", expect.any(String), 2, 3]);
 
     const files = fake.calls.filter((c) => c.text.includes("INSERT INTO run_files"));
     expect(files).toHaveLength(2);
@@ -160,41 +186,8 @@ describe("POST /api/runs", () => {
     expect(res.status).toBe(400);
   });
 
-  it("uses an existing job and does not rebuild its requirements", async () => {
-    const fake = usePool((call, i) => {
-      if (call.text.includes("SELECT criteria FROM job_descriptions")) return [{ criteria: {} }];
-      if (call.text.includes("count(*)")) return [{ n: "3" }];
-      return baseHandler(call, i);
-    });
-    useBoss();
-
-    const res = await POST(makeRequest({ extra: { jobId: JOB, criteria: "" } }));
-
-    expect(res.status).toBe(202);
-    expect(fake.calls.some((c) => c.text.includes("INSERT INTO job_descriptions"))).toBe(false);
-    expect(fake.calls.some((c) => c.text.includes("DELETE FROM job_requirements"))).toBe(false);
-  });
-
-  it("rebuilds the requirements of a saved job that has none yet", async () => {
-    let counts = 0;
-    const fake = usePool((call, i) => {
-      if (call.text.includes("SELECT criteria FROM job_descriptions")) {
-        return [{ criteria: { mustHaveSkills: ["React"] } }];
-      }
-      if (call.text.includes("count(*)")) return [{ n: counts++ === 0 ? "0" : "1" }];
-      return baseHandler(call, i);
-    });
-    useBoss();
-
-    const res = await POST(makeRequest({ extra: { jobId: JOB, criteria: "" } }));
-
-    expect(res.status).toBe(202);
-    expect(fake.calls.some((c) => c.text.includes("DELETE FROM job_requirements"))).toBe(true);
-  });
-
-  it("404s on an unknown job and 400s on a malformed id", async () => {
+  it("400s on a malformed job id", async () => {
     usePool();
-    expect((await POST(makeRequest({ extra: { jobId: JOB } }))).status).toBe(404);
     expect((await POST(makeRequest({ extra: { jobId: "nope" } }))).status).toBe(400);
   });
 
@@ -271,13 +264,13 @@ describe("GET /api/runs/:id", () => {
 });
 
 describe("readRunForm", () => {
-  it("collects `files` and `file`, selection and inline criteria", () => {
+  it("collects `files` and `file`, selection and the job id", () => {
     const form = new FormData();
     form.append("consent", "true");
+    form.append("jobId", JOB);
     form.append("files", new File(["x"], "a.pdf"));
     form.append("file", new File(["x"], "b.pdf"));
     form.append("provider", "openai");
-    form.append("criteria", CRITERIA);
 
     const parsed = readRunForm(form);
 
@@ -285,11 +278,14 @@ describe("readRunForm", () => {
     if (!parsed.ok) return;
     expect(parsed.files.map((f) => f.name)).toEqual(["a.pdf", "b.pdf"]);
     expect(parsed.selection).toEqual({ provider: "openai", model: undefined });
-    expect(parsed.criteria?.mustHaveSkills).toEqual(["React"]);
+    expect(parsed.jobId).toBe(JOB);
   });
 
-  it("requires consent and a valid job id", () => {
+  it("requires consent, and a valid job id", () => {
     expect(readRunForm(new FormData())).toMatchObject({ ok: false, status: 400 });
+    const noJob = new FormData();
+    noJob.append("consent", "true");
+    expect(readRunForm(noJob)).toMatchObject({ ok: false, status: 400, error: expect.stringContaining("Pick a job") });
     const form = new FormData();
     form.append("consent", "true");
     form.append("jobId", "not-a-uuid");

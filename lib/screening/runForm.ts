@@ -2,8 +2,6 @@
  * Multipart body of POST /api/runs and of the /api/rank + /api/analyze shims (same fields, so the
  * three routes share one handler). Pure: no I/O.
  */
-import type { HrCriteria } from "@/lib/hrCriteria";
-import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import type { SelectionInput } from "@/lib/llm/selection";
 
 export type RunForm =
@@ -14,11 +12,8 @@ export type RunForm =
       selection: SelectionInput;
       /** Extraction model; the provider's default extract model when omitted. */
       extractModel?: string;
-      jobId?: string;
-      /** Inline criteria; ignored when `jobId` is given. */
-      criteria?: HrCriteria;
-      title?: string;
-      jobDescription?: string;
+      /** An existing open job (Screen resumes never creates jobs). */
+      jobId: string;
       /** Also screen the top 20 talent pool matches for the job (PLAN Phase 6). */
       includePool: boolean;
     }
@@ -45,14 +40,16 @@ export function readRunForm(formData: FormData): RunForm {
   }
 
   const jobId = text(formData, "jobId");
-  if (jobId !== undefined && !isUuid(jobId)) {
+  if (jobId === undefined) {
+    return { ok: false, status: 400, error: "Pick a job to screen against. Add one in Jobs first." };
+  }
+  if (!isUuid(jobId)) {
     return { ok: false, status: 400, error: "jobId must be a valid id." };
   }
 
   const files = [...formData.getAll("files"), ...formData.getAll("file")].filter(
     (f): f is File => f instanceof File,
   );
-  const criteriaRaw = text(formData, "criteria");
 
   return {
     ok: true,
@@ -60,9 +57,6 @@ export function readRunForm(formData: FormData): RunForm {
     selection: { provider: text(formData, "provider"), model: text(formData, "model") },
     extractModel: text(formData, "extractModel"),
     jobId,
-    criteria: criteriaRaw === undefined ? undefined : parseHrCriteriaJson(criteriaRaw),
-    title: text(formData, "title"),
-    jobDescription: text(formData, "jobDescription"),
     includePool: text(formData, "includePool") === "true",
   };
 }

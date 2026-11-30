@@ -14,6 +14,7 @@ export type ShortlistRow = Pick<
   | "gated"
   | "mustMet"
   | "mustTotal"
+  | "stale"
   | "totalYears"
   | "source"
   | "status"
@@ -29,6 +30,7 @@ export function toShortlistRow(item: ShortlistItem): ShortlistRow {
     gated: item.gated,
     mustMet: item.mustMet,
     mustTotal: item.mustTotal,
+    stale: item.stale,
     totalYears: item.totalYears,
     source: item.source,
     status: item.status,

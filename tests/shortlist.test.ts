@@ -43,8 +43,8 @@ const score = (appId: string, requirementId: string, rating: number, ids: Array<
 const handler: RowHandler = (call) => {
   if (call.text.includes("FROM job_requirements")) {
     return [
-      { id: "r1", ordinal: 1, label: "React", kind: "must", weight: 5 },
-      { id: "r2", ordinal: 2, label: "AWS", kind: "nice", weight: 2 },
+      { id: "r1", ordinal: 1, label: "React", kind: "must", weight: 5, version: 1, current_version: 1 },
+      { id: "r2", ordinal: 2, label: "AWS", kind: "nice", weight: 2, version: 1, current_version: 1 },
     ];
   }
   if (call.text.includes("FROM applications a")) {
@@ -124,6 +124,53 @@ describe("getShortlist", () => {
     expect(query.text).toContain("a.run_id = $2");
     expect(query.text).toContain("a.rank_score IS NOT NULL");
     expect(query.values).toEqual([JOB, RUN]);
+  });
+});
+
+describe("getShortlist requirements versions", () => {
+  /** v2 replaced React with Node.js; a1 was scored on v1 (NULL = legacy = v1), a2 on v2. */
+  const versioned: RowHandler = (call, i) => {
+    if (call.text.includes("FROM job_requirements")) {
+      return [
+        { id: "n1", ordinal: 1, label: "Node.js", kind: "must", weight: 5, version: 2, current_version: 2 },
+        { id: "n2", ordinal: 2, label: "AWS", kind: "nice", weight: 2, version: 2, current_version: 2 },
+        { id: "r1", ordinal: 1, label: "React", kind: "must", weight: 5, version: 1, current_version: 2 },
+        { id: "r2", ordinal: 2, label: "AWS", kind: "nice", weight: 2, version: 1, current_version: 2 },
+        { id: "r3", ordinal: 3, label: "Jest", kind: "must", weight: 3, version: 1, current_version: 2 },
+      ];
+    }
+    if (call.text.includes("FROM applications a")) {
+      return [app("a1", { requirements_version: null }), app("a2", { requirements_version: 2, rank_score: 70 })];
+    }
+    if (call.text.includes("FROM criterion_scores")) {
+      return [score("a1", "r1", 4), score("a1", "r3", 3), score("a2", "n1", 5), score("a2", "n2", 3)];
+    }
+    return handler(call, i);
+  };
+
+  it("flags applications scored on an older version and counts them", async () => {
+    const shortlist = await getShortlist(fakeDb(versioned).db, JOB);
+    expect(shortlist.requirementsVersion).toBe(2);
+    expect(shortlist.staleCount).toBe(1);
+    expect(shortlist.items.find((i) => i.applicationId === "a1")).toMatchObject({ stale: true, requirementsVersion: 1 });
+    expect(shortlist.items.find((i) => i.applicationId === "a2")).toMatchObject({ stale: false, requirementsVersion: 2 });
+  });
+
+  it("lists the current rows, and the older rows only while something is stale", async () => {
+    const shortlist = await getShortlist(fakeDb(versioned).db, JOB);
+    expect(shortlist.requirements.map((r) => r.id)).toEqual(["n1", "n2"]);
+    expect(shortlist.olderRequirements.map((r) => r.id)).toEqual(["r1", "r2", "r3"]);
+
+    const fresh = await getShortlist(fakeDb(handler).db, JOB);
+    expect(fresh.staleCount).toBe(0);
+    expect(fresh.olderRequirements).toEqual([]);
+  });
+
+  it("counts must-haves against the version the application was scored on", async () => {
+    const { items } = await getShortlist(fakeDb(versioned).db, JOB);
+    // v1 had two must-haves (React, Jest); v2 has one (Node.js).
+    expect(items.find((i) => i.applicationId === "a1")).toMatchObject({ mustTotal: 2, mustMet: 2 });
+    expect(items.find((i) => i.applicationId === "a2")).toMatchObject({ mustTotal: 1, mustMet: 1 });
   });
 });
 

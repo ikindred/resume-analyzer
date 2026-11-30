@@ -46,7 +46,7 @@ export default async function TalentPoolPage({ searchParams }: TalentPoolPagePro
         <TalentPoolBrowser
           candidates={result.data.candidates}
           counts={result.data.counts}
-          jobs={result.data.jobs.map((j) => ({ id: j.id, title: j.title }))}
+          jobs={result.data.jobs.filter((j) => j.status === "open").map((j) => ({ id: j.id, title: j.title }))}
           initialJobId={isUuid(searchParams.jobId) ? searchParams.jobId : ""}
         />
       )}

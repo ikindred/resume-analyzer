@@ -22,6 +22,7 @@ describe("runs records", () => {
       judgeModel: "claude-sonnet-5-5",
       embeddingModel: "text-embedding-3-small",
       total: 20,
+      requirementsVersion: 3,
     });
     expect(id).toBe("run-1");
     expect(calls[0].values).toEqual([
@@ -31,6 +32,7 @@ describe("runs records", () => {
       "claude-sonnet-5-5",
       "text-embedding-3-small",
       20,
+      3,
     ]);
   });
 

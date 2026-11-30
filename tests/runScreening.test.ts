@@ -57,6 +57,7 @@ const job = (over: Record<string, unknown> = {}) => ({
   content: Buffer.from("pdf"),
   resumeId: null as string | null,
   jobDescriptionId: "job-1",
+  requirementsVersion: 3 as number | null,
   provider: "anthropic",
   extractModel: "claude-haiku-5-5",
   judgeModel: "claude-sonnet-5-5",
@@ -64,9 +65,9 @@ const job = (over: Record<string, unknown> = {}) => ({
 });
 
 const REQUIREMENTS = [
-  { id: "r-react", label: "React experience", kind: "must", weight: 5, min_value: null },
-  { id: "r-yoe", label: "At least 5 years of experience", kind: "yoe", weight: 4, min_value: 5 },
-  { id: "r-aws", label: "AWS", kind: "nice", weight: 2, min_value: null },
+  { id: "r-react", label: "React experience", kind: "must", weight: 5, min_value: null, version: 3 },
+  { id: "r-yoe", label: "At least 5 years of experience", kind: "yoe", weight: 4, min_value: 5, version: 3 },
+  { id: "r-aws", label: "AWS", kind: "nice", weight: 2, min_value: null, version: 3 },
 ];
 
 const noCriteria = { maxCompanies: null, maxGapMonthsAfterCompany: null };
@@ -162,6 +163,8 @@ describe("screenRunFile", () => {
         runId: "run-1",
         rankScore: 72.7,
         gated: false,
+        // Stamped with the version the run judged against, so a later requirement edit makes it stale.
+        requirementsVersion: 3,
         summary: expect.objectContaining({ version: 2, strengths: ["Strong React [exp-1]"] }),
       }),
     );

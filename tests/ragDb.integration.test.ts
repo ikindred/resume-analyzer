@@ -16,7 +16,8 @@ vi.mock("@/lib/llm/embeddings", () => ({
 
 import { EMPTY_HR_CRITERIA } from "@/lib/hrCriteria";
 import { embedResume } from "@/lib/rag/embedResume";
-import { saveJobRequirements } from "@/lib/rag/jobRequirements";
+import { embedJobRequirements, insertRequirementVersion } from "@/lib/rag/jobRequirements";
+import { explodeCriteria } from "@/lib/rag/requirements";
 import { upsertCandidate } from "@/lib/records/candidates";
 import { createResume } from "@/lib/records/resumes";
 import { renderMigration } from "../scripts/renderMigration.mjs";
@@ -129,14 +130,18 @@ describe.skipIf(!url)("RAG ingest (real Postgres + pgvector)", () => {
       )
     ).rows[0].id;
 
-    const out = await saveJobRequirements(pool, jobId, {
-      ...EMPTY_HR_CRITERIA,
-      mustHaveSkills: ["React"],
-      niceToHaveSkills: ["Next.js"],
-      minYearsExperience: 3,
-    });
-
-    expect(out).toEqual({ requirements: 3, embedded: true });
+    await insertRequirementVersion(
+      pool,
+      jobId,
+      1,
+      explodeCriteria({
+        ...EMPTY_HR_CRITERIA,
+        mustHaveSkills: ["React"],
+        niceToHaveSkills: ["Next.js"],
+        minYearsExperience: 3,
+      }),
+    );
+    expect(await embedJobRequirements(pool, jobId)).toBe(2);
     const rows = await pool.query(
       "SELECT kind, min_value, embedding IS NOT NULL AS has_embedding FROM job_requirements WHERE job_description_id = $1 ORDER BY ordinal",
       [jobId],

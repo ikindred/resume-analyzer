@@ -29,22 +29,29 @@ describe("createJobSchema", () => {
   });
 
   it("bounds weights to 1-5", () => {
-    expect(createJobSchema.safeParse({ requirements: [req("React", { weight: 6 })] }).success).toBe(false);
-    expect(createJobSchema.safeParse({ requirements: [req("React", { weight: 0 })] }).success).toBe(false);
-    expect(createJobSchema.safeParse({ requirements: [req("React")] }).success).toBe(true);
+    expect(createJobSchema.safeParse({ title: "Dev", requirements: [req("React", { weight: 6 })] }).success).toBe(false);
+    expect(createJobSchema.safeParse({ title: "Dev", requirements: [req("React", { weight: 0 })] }).success).toBe(false);
+    expect(createJobSchema.safeParse({ title: "Dev", requirements: [req("React")] }).success).toBe(true);
   });
 
   it("requires a minimum for an experience requirement", () => {
-    expect(createJobSchema.safeParse({ requirements: [req("5 years", { kind: "yoe" })] }).success).toBe(false);
+    expect(createJobSchema.safeParse({ title: "Dev", requirements: [req("5 years", { kind: "yoe" })] }).success).toBe(false);
     expect(
-      createJobSchema.safeParse({ requirements: [req("5 years", { kind: "yoe", minValue: 5 })] }).success,
+      createJobSchema.safeParse({ title: "Dev", requirements: [req("5 years", { kind: "yoe", minValue: 5 })] }).success,
     ).toBe(true);
+  });
+
+  it("requires a job title, and only accepts open or closed as a status", () => {
+    expect(createJobSchema.safeParse({ requirements: [req("React")] }).success).toBe(false);
+    expect(createJobSchema.safeParse({ title: "  ", requirements: [req("React")] }).success).toBe(false);
+    expect(createJobSchema.safeParse({ title: "Dev", status: "archived", requirements: [req("React")] }).success).toBe(false);
+    expect(createJobSchema.parse({ title: "Dev", requirements: [req("React")] }).status).toBe("open");
   });
 
   it("rejects age and other protected traits typed by hand (RA 10911)", () => {
     ["Under 35 years old", "Age 25-30", "Single, no children: civil status", "Female only", "Catholic religion"].forEach(
       (label) => {
-        const parsed = createJobSchema.safeParse({ requirements: [req(label)] });
+        const parsed = createJobSchema.safeParse({ title: "Dev", requirements: [req(label)] });
         // "Female only" has no listed word on purpose; the others must fail.
         if (label !== "Female only") expect(parsed.success, label).toBe(false);
       },
@@ -79,10 +86,12 @@ describe("createJob", () => {
     expect(statements().at(-1)).toBe("COMMIT");
 
     const insert = calls.find((c) => c.text.includes("INSERT INTO job_requirements"))!;
+    // Shared params first (job id, version 1), then five values per row.
     expect(insert.values).toEqual([
-      "job-1", 1, "React", "must", 3, null,
-      "job-1", 2, "At least 5 years of experience", "yoe", 2, 5,
-      "job-1", 3, "AWS", "nice", 1, null,
+      "job-1", 1,
+      1, "React", "must", 3, null,
+      2, "At least 5 years of experience", "yoe", 2, 5,
+      3, "AWS", "nice", 1, null,
     ]);
     expect(embedJobRequirements).toHaveBeenCalledWith(pool, "job-1");
   });
@@ -94,6 +103,7 @@ describe("createJob", () => {
       call.text.includes("INSERT INTO job_descriptions") ? [{ id: "job-2" }] : [],
     );
     const result = await createJob(pool, {
+      title: "Dev",
       jobDescription: "",
       criteria: EMPTY_HR_CRITERIA,
       requirements: [{ kind: "must", label: "React", weight: 3 }],

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ResumeAnalysis } from "@/lib/analyzeResume";
+import { DeleteCandidateDialog } from "@/components/candidate/DeleteCandidateDialog";
 import { Button, Notice } from "@/components/ui";
 import type { HrCriteria } from "@/lib/hrCriteria";
 import { cx } from "@/lib/ui/cx";
@@ -10,6 +11,10 @@ import { pipelineActions } from "@/lib/ui/pipeline";
 
 interface CandidateActionsProps {
   applicationId: string;
+  candidateId: string;
+  /** The resume this application was scored from (pre-selected in the delete dialog). */
+  resumeId: string | null;
+  jobId: string;
   status: string;
   rating: number | null;
   /** The v2 result adapted for the PDF writers (criterion scores with their cited text). */
@@ -24,8 +29,18 @@ interface PatchBody {
   recruiterRating?: number | null;
 }
 
-export function CandidateActions({ applicationId, status, rating, analysis, criteria }: CandidateActionsProps) {
+export function CandidateActions({
+  applicationId,
+  candidateId,
+  resumeId,
+  jobId,
+  status,
+  rating,
+  analysis,
+  criteria,
+}: CandidateActionsProps) {
   const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const [isRefreshing, startTransition] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +110,29 @@ export function CandidateActions({ applicationId, status, rating, analysis, crit
             {action.label}
           </Button>
         ))}
+        <Button variant="danger" disabled={disabled} onClick={() => setDeleting(true)}>
+          Delete…
+        </Button>
       </div>
+
+      {deleting ? (
+        <div className="w-full md:min-w-[520px]">
+          <DeleteCandidateDialog
+            candidateId={candidateId}
+            resumeId={resumeId}
+            onClose={() => setDeleting(false)}
+            onDeleted={(event) => {
+              if (event.kind === "candidate") router.push("/talent-pool");
+              // This page shows the application scored from that resume, so it is gone too.
+              else if (event.resumeId === resumeId) router.push(`/jobs/${jobId}`);
+              else {
+                setDeleting(false);
+                startTransition(() => router.refresh());
+              }
+            }}
+          />
+        </div>
+      ) : null}
 
       <div role="group" aria-label="Recruiter rating" className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
         Recruiter rating

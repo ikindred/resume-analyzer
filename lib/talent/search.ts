@@ -183,6 +183,7 @@ async function loadScopedRequirements(db: Queryable, jobId: string): Promise<Req
     `SELECT id, kind, embedding IS NOT NULL AS indexed
        FROM job_requirements
       WHERE job_description_id = $1 AND kind <> 'yoe'
+        AND version = (SELECT requirements_version FROM job_descriptions WHERE id = $1)
       ORDER BY ordinal`,
     [jobId],
   );

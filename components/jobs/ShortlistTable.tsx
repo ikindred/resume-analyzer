@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, Card, ScoreBar, StatusPill } from "@/components/ui";
+import { Button, Card, Chip, ScoreBar, StatusPill } from "@/components/ui";
 import { buildShortlistCsv, shortlistCsvFileName } from "@/lib/csvExport";
 import { displayName, sourceLabel, type ShortlistRow } from "@/lib/screening/shortlistRows";
 import { cx } from "@/lib/ui/cx";
@@ -25,6 +25,18 @@ const mustText = (row: ShortlistRow): string =>
 
 const mustClass = (row: ShortlistRow): string =>
   row.mustTotal === 0 || row.mustMet === row.mustTotal ? "text-ok-text" : "text-gate-text";
+
+/** Scored before the requirements last changed: the number is real but out of date until Re-score. */
+function StaleChip({ stale }: { stale: boolean }) {
+  if (!stale) return null;
+  return (
+    <div className="mt-1">
+      <Chip tone="gate" className="px-2 py-0.5 text-[11px] font-bold">
+        Stale score
+      </Chip>
+    </div>
+  );
+}
 
 export function ShortlistTable({ jobId, jobTitle, rows }: ShortlistTableProps) {
   const [view, setView] = useState<View>("passed");
@@ -101,7 +113,10 @@ export function ShortlistTable({ jobId, jobTitle, rows }: ShortlistTableProps) {
                       </Link>
                       {row.title ? <div className="text-xs text-muted">{row.title}</div> : null}
                     </td>
-                    <td className="px-2 py-3"><ScoreBar score={row.rankScore} gated={row.gated} /></td>
+                    <td className="px-2 py-3">
+                      <ScoreBar score={row.rankScore} gated={row.gated} />
+                      <StaleChip stale={row.stale} />
+                    </td>
                     <td className={cx("px-2 py-3 text-[13px] font-semibold", mustClass(row))}>{mustText(row)}</td>
                     <td className="px-2 py-3">{formatYears(row.totalYears)}</td>
                     <td className="px-2 py-3 text-[13px] text-muted">{sourceLabel(row.source)}</td>
@@ -126,6 +141,7 @@ export function ShortlistTable({ jobId, jobTitle, rows }: ShortlistTableProps) {
                   <StatusPill status={row.status} />
                 </div>
                 <ScoreBar score={row.rankScore} gated={row.gated} />
+                <StaleChip stale={row.stale} />
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted">
                   <span>
                     Must-haves <b className={mustClass(row)}>{mustText(row)}</b>

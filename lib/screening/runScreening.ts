@@ -82,22 +82,29 @@ function limitModelCalls<T>(task: () => Promise<T>): Promise<T> {
   return modelLimit(task);
 }
 
-async function loadRequirements(pool: Pool, jobId: string) {
-  const reqs = await pool.query<{
-    id: string;
-    label: string;
-    kind: string;
-    weight: number;
-    min_value: number | null;
-  }>(
-    `SELECT id, label, kind, weight, min_value
-       FROM job_requirements WHERE job_description_id = $1 ORDER BY ordinal`,
-    [jobId],
-  );
-  const job = await pool.query<{ criteria: unknown }>(
-    "SELECT criteria FROM job_descriptions WHERE id = $1",
-    [jobId],
-  );
+/**
+ * The requirements of the run's snapshot version (a job edit while the run waits in the queue must
+ * not change what it judges); a run without a snapshot uses the job's current version.
+ */
+async function loadRequirements(pool: Pool, jobId: string, version: number | null) {
+  const [reqs, job] = await Promise.all([
+    pool.query<{
+      id: string;
+      label: string;
+      kind: string;
+      weight: number;
+      min_value: number | null;
+      version: number;
+    }>(
+      `SELECT r.id, r.label, r.kind, r.weight, r.min_value, r.version
+         FROM job_requirements r
+        WHERE r.job_description_id = $1
+          AND r.version = COALESCE($2::int, (SELECT requirements_version FROM job_descriptions WHERE id = $1))
+        ORDER BY r.ordinal`,
+      [jobId, version],
+    ),
+    pool.query<{ criteria: unknown }>("SELECT criteria FROM job_descriptions WHERE id = $1", [jobId]),
+  ]);
   const requirements: Requirement[] = reqs.rows.map((r) => ({
     id: r.id,
     label: r.label,
@@ -105,7 +112,11 @@ async function loadRequirements(pool: Pool, jobId: string) {
     weight: r.weight,
     minValue: r.min_value,
   }));
-  return { requirements, criteria: parseHrCriteriaJson(JSON.stringify(job.rows[0]?.criteria ?? null)) };
+  return {
+    requirements,
+    requirementsVersion: reqs.rows[0]?.version ?? version,
+    criteria: parseHrCriteriaJson(JSON.stringify(job.rows[0]?.criteria ?? null)),
+  };
 }
 
 interface JudgeContext {
@@ -240,7 +251,11 @@ export async function screenRunFile(pool: Pool, runFileId: string): Promise<Scre
   if (!isProviderId(job.provider)) return fail("The run uses an unsupported provider.");
   const selection: ModelSelection = { provider: job.provider, model: job.judgeModel };
 
-  const { requirements, criteria } = await loadRequirements(pool, job.jobDescriptionId);
+  const { requirements, requirementsVersion, criteria } = await loadRequirements(
+    pool,
+    job.jobDescriptionId,
+    job.requirementsVersion,
+  );
   if (requirements.length === 0) return fail("This job has no requirements to screen against.");
 
   const prepared = job.resumeId
@@ -290,6 +305,7 @@ export async function screenRunFile(pool: Pool, runFileId: string): Promise<Scre
   );
 
   return saveResult(pool, job, {
+    requirementsVersion,
     candidateId,
     resumeId,
     applicationId: application.id,
@@ -307,6 +323,8 @@ export async function screenRunFile(pool: Pool, runFileId: string): Promise<Scre
 }
 
 interface SaveInput {
+  /** Version the scores were judged against (stored on the application: older than the job's = stale). */
+  requirementsVersion: number | null;
   candidateId: string;
   resumeId: string;
   applicationId: string;
@@ -327,6 +345,7 @@ async function saveResult(pool: Pool, job: RunFileJob, input: SaveInput): Promis
       gated: input.gated,
       runId: job.runId,
       summary: input.summary,
+      requirementsVersion: input.requirementsVersion,
     });
     await replaceCriterionScores(db, saved.id, input.scores);
     await finishRunFile(db, job.id, { status: "done", applicationId: saved.id });

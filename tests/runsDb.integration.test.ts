@@ -9,7 +9,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { explodeCriteria } from "@/lib/rag/requirements";
-import { replaceJobRequirements, setRequirementEmbeddings } from "@/lib/rag/jobRequirements";
+import { insertRequirementVersion, setRequirementEmbeddings } from "@/lib/rag/jobRequirements";
 import { retrieveEvidence } from "@/lib/rag/retrieve";
 import { ensureApplication, upsertApplication } from "@/lib/records/applications";
 import { upsertCandidate } from "@/lib/records/candidates";
@@ -53,7 +53,7 @@ describe.skipIf(!url)("screening pipeline SQL (real Postgres + pgvector)", () =>
         [criteria],
       )
     ).rows[0].id;
-    await replaceJobRequirements(pool, jobId, explodeCriteria(criteria));
+    await insertRequirementVersion(pool, jobId, 1, explodeCriteria(criteria));
     requirementId = (
       await pool.query<{ id: string }>("SELECT id FROM job_requirements WHERE job_description_id = $1", [jobId])
     ).rows[0].id;
@@ -131,6 +131,7 @@ describe.skipIf(!url)("screening pipeline SQL (real Postgres + pgvector)", () =>
       extractModel: "gpt-4o-mini",
       judgeModel: "gpt-4o-mini",
       embeddingModel: "test-embed",
+      requirementsVersion: 1,
       total: 1,
     });
     const early = await ensureApplication(pool, { candidateId, jobDescriptionId: jobId, resumeId, runId });
@@ -180,6 +181,7 @@ describe.skipIf(!url)("screening pipeline SQL (real Postgres + pgvector)", () =>
       extractModel: "claude-haiku-5-5",
       judgeModel: "claude-sonnet-5-5",
       embeddingModel: "test-embed",
+      requirementsVersion: 1,
       total: 2,
     });
     const [f1, f2] = await insertRunFiles(pool, runId, [
@@ -216,6 +218,7 @@ describe.skipIf(!url)("screening pipeline SQL (real Postgres + pgvector)", () =>
       extractModel: "gpt-4o-mini",
       judgeModel: "gpt-4o-mini",
       embeddingModel: "test-embed",
+      requirementsVersion: 1,
       total: 1,
     });
     const [f1] = await insertRunFiles(pool, runId, [{ fileName: "a.pdf", fileSha256: "h3", content: Buffer.from("a") }]);

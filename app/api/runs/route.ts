@@ -22,9 +22,6 @@ export async function POST(request: Request) {
       selection: form.selection,
       extractModel: form.extractModel,
       jobId: form.jobId,
-      criteria: form.criteria,
-      title: form.title,
-      jobDescription: form.jobDescription,
       includePool: form.includePool,
     });
     if (!result.ok) {

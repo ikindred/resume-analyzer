@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
 import { embedTexts, getEmbeddingConfig } from "@/lib/llm/embeddings";
 import { embedResume } from "@/lib/rag/embedResume";
-import { replaceJobRequirements, setRequirementEmbeddings } from "@/lib/rag/jobRequirements";
+import { insertRequirementVersion, setRequirementEmbeddings } from "@/lib/rag/jobRequirements";
 import { explodeCriteria } from "@/lib/rag/requirements";
 import { toVectorLiteral } from "@/lib/rag/vector";
 import { withTransaction } from "@/lib/records/db";
@@ -25,8 +25,8 @@ export interface ReindexCounts {
 }
 
 async function backfillRequirements(pool: Pool, dryRun: boolean): Promise<number> {
-  const jobs = await pool.query<{ id: string; criteria: unknown }>(
-    `SELECT j.id, j.criteria FROM job_descriptions j
+  const jobs = await pool.query<{ id: string; criteria: unknown; requirements_version: number }>(
+    `SELECT j.id, j.criteria, j.requirements_version FROM job_descriptions j
       WHERE NOT EXISTS (SELECT 1 FROM job_requirements r WHERE r.job_description_id = j.id)`,
   );
   let count = 0;
@@ -34,7 +34,7 @@ async function backfillRequirements(pool: Pool, dryRun: boolean): Promise<number
     const drafts = explodeCriteria(parseHrCriteriaJson(JSON.stringify(job.criteria ?? null)));
     if (drafts.length === 0) continue;
     count += 1;
-    if (!dryRun) await replaceJobRequirements(pool, job.id, drafts);
+    if (!dryRun) await insertRequirementVersion(pool, job.id, job.requirements_version, drafts);
   }
   return count;
 }

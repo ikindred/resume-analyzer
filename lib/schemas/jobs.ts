@@ -41,15 +41,40 @@ export const requirementSchema = z
 
 export type RequirementInput = z.infer<typeof requirementSchema>;
 
+const requirementsSchema = z
+  .array(requirementSchema)
+  .min(1, "Add at least one requirement.")
+  .max(MAX_REQUIREMENTS);
+
+const titleSchema = z.string().trim().min(1, "Job title is required.").max(200);
+const locationSchema = z.string().trim().max(200).nullable();
+/** `archived` is only ever set by DELETE /api/jobs/:id. */
+const editableStatusSchema = z.enum(["open", "closed"]);
+
 /** POST /api/jobs. `criteria` (HrCriteria JSON) is kept so facts gates (max companies / gaps) survive. */
 export const createJobSchema = z.object({
-  title: z.string().trim().max(200).optional(),
+  title: titleSchema,
   jobDescription: z.string().max(MAX_JD_CHARS).default(""),
+  location: locationSchema.optional(),
+  status: editableStatusSchema.default("open"),
   criteria: z.unknown().optional(),
-  requirements: z
-    .array(requirementSchema)
-    .min(1, "Add at least one requirement.")
-    .max(MAX_REQUIREMENTS),
+  requirements: requirementsSchema,
 });
 
 export type CreateJobInput = z.infer<typeof createJobSchema>;
+
+/** PATCH /api/jobs/:id. Send `requirements` only when they changed; an identical list is a no-op. */
+export const patchJobSchema = z
+  .object({
+    title: titleSchema.optional(),
+    jobDescription: z.string().max(MAX_JD_CHARS).optional(),
+    location: locationSchema.optional(),
+    status: editableStatusSchema.optional(),
+    criteria: z.unknown().optional(),
+    requirements: requirementsSchema.optional(),
+  })
+  .refine((patch) => Object.values(patch).some((value) => value !== undefined), {
+    message: "Nothing to update.",
+  });
+
+export type PatchJobInput = z.infer<typeof patchJobSchema>;

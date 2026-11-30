@@ -29,7 +29,7 @@ function makeRequest(extra: Record<string, string> = {}): Request {
   form.append("files", new File(["resume"], "a.pdf", { type: "application/pdf" }));
   form.append("consent", "true");
   Object.entries({
-    criteria: JSON.stringify({ mustHaveSkills: ["React"] }),
+    jobId: JOB,
     provider: "anthropic",
     model: "claude-haiku-5-5",
     ...extra,
@@ -38,7 +38,9 @@ function makeRequest(extra: Record<string, string> = {}): Request {
 }
 
 const handler: RowHandler = (call, index) => {
-  if (call.text.includes("INSERT INTO job_descriptions")) return [{ id: JOB }];
+  if (call.text.includes("FROM job_descriptions j WHERE j.id")) {
+    return [{ status: "open", requirements_version: 1, n: 2 }];
+  }
   if (call.text.includes("INSERT INTO screening_runs")) return [{ id: RUN }];
   if (call.text.includes("INSERT INTO run_files")) return [{ id: `file-${index}` }];
   return [];
@@ -82,7 +84,8 @@ describe("POST /api/runs with includePool", () => {
     expect(resolvePoolEntries).toHaveBeenCalledWith(fake.pool, JOB, ["p1", "p2"]);
 
     const run = fake.calls.find((c) => c.text.includes("INSERT INTO screening_runs"))!;
-    expect(run.values[run.values.length - 1]).toBe(3);
+    expect(run.values[5]).toBe(3); // total = 1 upload + 2 pool entries
+    expect(run.values[6]).toBe(1); // the job's requirements version
 
     const files = fake.calls.filter((c) => c.text.includes("INSERT INTO run_files"));
     expect(files).toHaveLength(3);
@@ -128,6 +131,7 @@ describe("readRunForm includePool", () => {
   const base = () => {
     const form = new FormData();
     form.append("consent", "true");
+    form.append("jobId", JOB);
     return form;
   };
 

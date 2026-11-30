@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { getCandidate } from "@/lib/records/candidates";
+import { deleteCandidate } from "@/lib/records/deletion";
 
 export const runtime = "nodejs";
 
@@ -30,5 +31,30 @@ export async function GET(
       { error: "Failed to load candidate." },
       { status: 500 },
     );
+  }
+}
+
+/**
+ * Deletes the candidate and everything under them (resumes, chunks, applications, scores,
+ * interview questions) in one transaction. Billing rows stay without any link to the person; a
+ * `deletion_log` row records ids, hashes and counts only. Irreversible.
+ */
+export async function DELETE(
+  _request: Request,
+  { params }: { params: { id: string } },
+) {
+  if (!UUID_RE.test(params.id)) {
+    return NextResponse.json({ error: "Invalid candidate id." }, { status: 400 });
+  }
+
+  try {
+    const result = await deleteCandidate(getPool(), params.id);
+    if (!result.ok) {
+      return NextResponse.json({ error: "Candidate not found." }, { status: 404 });
+    }
+    return NextResponse.json({ deleted: true, counts: result.counts });
+  } catch (err) {
+    console.error("[candidates][delete]", err);
+    return NextResponse.json({ error: "Failed to delete the candidate." }, { status: 500 });
   }
 }

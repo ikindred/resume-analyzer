@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RequirementChips } from "@/components/jobs/RequirementChips";
+import { RescoreBanner } from "@/components/jobs/RescoreBanner";
 import { RunBanner } from "@/components/jobs/RunBanner";
 import { ShortlistTable } from "@/components/jobs/ShortlistTable";
 import { Button, Card, Chip, Notice, StatTile } from "@/components/ui";
@@ -70,14 +71,27 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
           </div>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Button href={`/talent-pool?jobId=${overview.id}`}>Match from talent pool</Button>
-          <Button href={`/screenings/new?jobId=${overview.id}`} variant="primary">
-            Upload &amp; screen
-          </Button>
+          {overview.status === "archived" ? null : (
+            <>
+              <Button href={`/talent-pool?jobId=${overview.id}`}>Match from talent pool</Button>
+              {overview.status === "open" ? (
+                <Button href={`/screen?jobId=${overview.id}`} variant="primary">
+                  Upload &amp; screen
+                </Button>
+              ) : null}
+            </>
+          )}
         </div>
       </header>
 
       {runId ? <RunBanner runId={runId} jobId={overview.id} /> : null}
+      {overview.staleCount > 0 && overview.status !== "archived" ? (
+        <RescoreBanner
+          jobId={overview.id}
+          staleCount={overview.staleCount}
+          requirementsVersion={overview.requirementsVersion}
+        />
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <StatTile label="Screened" value={stats.screened} hint={`${stats.fromUpload} uploads · ${stats.fromPool} from pool`} />
@@ -88,12 +102,15 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
 
       <Card className="px-5 py-[18px]">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="m-0 text-[15px] font-bold text-fg">Requirements &amp; weights</h2>
+          <h2 className="m-0 text-[15px] font-bold text-fg">
+            Requirements &amp; weights{" "}
+            <span className="ml-1 text-xs font-medium text-muted">v{shortlist.requirementsVersion}</span>
+          </h2>
           <Link
-            href={`/screenings/new?cloneFrom=${overview.id}`}
+            href={`/jobs?edit=${overview.id}`}
             className="inline-flex min-h-11 items-center text-[13px] font-semibold text-accent-text hover:underline"
           >
-            Edit criteria
+            Edit in Jobs
           </Link>
         </div>
         <RequirementChips requirements={shortlist.requirements} />

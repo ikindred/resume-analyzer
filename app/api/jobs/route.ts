@@ -1,15 +1,33 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { parseHrCriteriaJson } from "@/lib/hrCriteria";
-import { createJob } from "@/lib/records/jobs";
+import { createJob, listJobs, type JobStatus } from "@/lib/records/jobs";
 import { createJobSchema } from "@/lib/schemas/jobs";
 
 export const runtime = "nodejs";
 
+const STATUSES: ReadonlyArray<JobStatus> = ["open", "closed", "archived"];
+
+/** Jobs with requirement, applicant and stale counts. `?status=open|closed|archived` filters. */
+export async function GET(request: Request) {
+  const status = new URL(request.url).searchParams.get("status");
+  if (status !== null && !STATUSES.includes(status as JobStatus)) {
+    return NextResponse.json({ error: "status must be open, closed or archived." }, { status: 400 });
+  }
+
+  try {
+    const jobs = await listJobs(getPool());
+    const items = status === null ? jobs : jobs.filter((job) => job.status === status);
+    return NextResponse.json({ items }, { headers: { "cache-control": "no-store" } });
+  } catch (err) {
+    console.error("[jobs][get]", err);
+    return NextResponse.json({ error: "Failed to load jobs." }, { status: 500 });
+  }
+}
+
 /**
- * Creates a job from the New screening form: title, JD text, the extracted criteria (kept for the
- * facts gates) and the recruiter's edited requirement rows (kind, label, weight).
- * The screening itself is a separate `POST /api/runs` with the returned `jobId`.
+ * Creates a job (Jobs module): title, JD text, location, status, the extracted criteria (kept for
+ * the facts gates) and the recruiter's edited requirement rows. Requirements start at version 1.
  */
 export async function POST(request: Request) {
   const parsed = createJobSchema.safeParse(await request.json().catch(() => null));
@@ -21,10 +39,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { title, jobDescription, criteria, requirements } = parsed.data;
+    const { title, jobDescription, location, status, criteria, requirements } = parsed.data;
     const job = await createJob(getPool(), {
       title,
       jobDescription,
+      location,
+      status,
       criteria: parseHrCriteriaJson(JSON.stringify(criteria ?? null)),
       requirements: requirements.map((r) => ({
         kind: r.kind,

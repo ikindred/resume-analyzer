@@ -114,12 +114,22 @@ export default async function CandidatePage({ params }: CandidatePageProps) {
         </div>
         <CandidateActions
           applicationId={item.applicationId}
+          candidateId={item.candidateId}
+          resumeId={item.resumeId}
+          jobId={detail.job.id}
           status={item.status}
           rating={item.recruiterRating}
           analysis={analysis}
           criteria={criteria}
         />
       </Card>
+
+      {item.stale ? (
+        <Notice tone="gate" role="status">
+          Scored against requirements v{item.requirementsVersion}; the job is now on v{detail.currentRequirementsVersion}.
+          These ratings are out of date until you re-score from the job page.
+        </Notice>
+      ) : null}
 
       {gates.failed.length > 0 || gates.unknown.length > 0 ? (
         <Notice tone="gate" role="status">

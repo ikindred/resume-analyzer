@@ -1,34 +1,28 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { RequirementChips } from "@/components/jobs/RequirementChips";
 import { ModelPicker } from "@/components/screening/ModelPicker";
-import { RequirementsEditor } from "@/components/screening/RequirementsEditor";
 import { ResumeDropzone } from "@/components/screening/ResumeDropzone";
-import { Button, Card, Field, Input, Notice, Textarea } from "@/components/ui";
-import { EMPTY_HR_CRITERIA, type HrCriteria } from "@/lib/hrCriteria";
+import { Button, Card, Field, Notice, Select } from "@/components/ui";
 import type { ProviderId } from "@/lib/llm/providers";
-import { explodeCriteria } from "@/lib/rag/requirements";
+import type { ScreenJob } from "@/lib/records/jobs";
 import { estimateJudgeCalls } from "@/lib/screening/estimate";
-import { rowsFromDrafts, rowsToPayload, type RequirementRow } from "@/lib/screening/requirementRows";
 import { MAX_POOL_ADD } from "@/lib/schemas/talent";
 import type { UploadLimits } from "@/lib/screening/uploadFiles";
-import { errorMessage, jsonRequest, requestJson } from "@/lib/ui/http";
+import { errorMessage, requestJson } from "@/lib/ui/http";
 
-export interface NewScreeningFormProps {
-  /** `existing` screens more resumes against a saved job: its criteria are locked. */
-  mode: "new" | "existing";
-  jobId: string | null;
-  initialTitle: string;
-  initialJobDescription: string;
-  initialCriteria: HrCriteria;
-  initialRows: RequirementRow[];
+export interface ScreenResumesFormProps {
+  /** Open jobs with their current requirements; this screen never creates or edits a job. */
+  jobs: ScreenJob[];
+  initialJobId: string | null;
   defaultProvider: ProviderId;
   judgeModels: Record<ProviderId, string>;
   extractModels: Record<ProviderId, string>;
   embeddingLabel: string;
   limits: UploadLimits & { concurrency: number };
-  notice?: string;
 }
 
 function SectionTitle({ n, children }: { n: number; children: string }) {
@@ -39,81 +33,48 @@ function SectionTitle({ n, children }: { n: number; children: string }) {
   );
 }
 
-export function NewScreeningForm(props: NewScreeningFormProps) {
-  const { mode, limits } = props;
+/** Screen resumes: pick an existing open job, upload, consent, choose a model, run. */
+export function ScreenResumesForm(props: ScreenResumesFormProps) {
+  const { jobs, limits } = props;
   const router = useRouter();
 
-  const [title, setTitle] = useState(props.initialTitle);
-  const [jobDescription, setJobDescription] = useState(props.initialJobDescription);
-  const [criteria, setCriteria] = useState<HrCriteria>(props.initialCriteria);
-  const [rows, setRows] = useState<RequirementRow[]>(props.initialRows);
+  const [jobId, setJobId] = useState(() => {
+    const preferred = jobs.find((j) => j.id === props.initialJobId && j.requirements.length > 0);
+    return (preferred ?? jobs.find((j) => j.requirements.length > 0))?.id ?? "";
+  });
   const [files, setFiles] = useState<File[]>([]);
   const [consent, setConsent] = useState(false);
   const [includePool, setIncludePool] = useState(false);
   const [provider, setProvider] = useState<ProviderId>(props.defaultProvider);
   const [judgeModel, setJudgeModel] = useState(props.judgeModels[props.defaultProvider]);
-  const [extracting, setExtracting] = useState(false);
-  const [extractError, setExtractError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Set once the job row exists, so a retry after a failed upload never creates a duplicate job.
-  const [createdJobId, setCreatedJobId] = useState<string | null>(null);
 
-  const existingJobId = props.jobId ?? createdJobId;
-  const locked = mode === "existing" || createdJobId !== null;
+  const job = jobs.find((j) => j.id === jobId) ?? null;
+  const requirements = job?.requirements ?? [];
 
   const blockers = [
-    mode === "new" && !title.trim() ? "Add a job title" : null,
-    rows.length === 0 ? "Add at least one requirement" : null,
+    !job ? "Pick a job" : null,
     files.length === 0 ? "Add at least one resume" : null,
     !consent ? "Confirm that applicants agreed to data processing" : null,
   ].filter((b): b is string => b !== null);
   // With pool matches the count is an upper bound: fewer than 20 past applicants may qualify.
-  const calls = estimateJudgeCalls(files.length + (includePool ? MAX_POOL_ADD : 0), rows);
+  const calls = estimateJudgeCalls(files.length + (includePool ? MAX_POOL_ADD : 0), requirements);
 
   function chooseProvider(next: ProviderId) {
     setProvider(next);
     setJudgeModel(props.judgeModels[next]);
   }
 
-  async function extract() {
-    setExtracting(true);
-    setExtractError(null);
-    try {
-      const extracted = await requestJson<HrCriteria>(
-        "/api/extract-criteria",
-        jsonRequest("POST", { jobDescription, provider, model: props.extractModels[provider] }),
-        "Could not extract requirements.",
-      );
-      const next = { ...EMPTY_HR_CRITERIA, ...extracted };
-      setCriteria(next);
-      setRows(rowsFromDrafts(explodeCriteria(next)));
-    } catch (err) {
-      setExtractError(errorMessage(err, "Could not extract requirements."));
-    } finally {
-      setExtracting(false);
-    }
-  }
-
   async function run() {
+    if (!job) return;
     setBusy(true);
     setError(null);
     try {
-      let jobId = existingJobId;
-      if (!jobId) {
-        const created = await requestJson<{ jobId: string }>(
-          "/api/jobs",
-          jsonRequest("POST", { title, jobDescription, criteria, requirements: rowsToPayload(rows) }),
-          "Could not save the job.",
-        );
-        jobId = created.jobId;
-        setCreatedJobId(jobId);
-      }
-
       const form = new FormData();
       files.forEach((file) => form.append("files", file));
       form.append("consent", "true");
-      form.append("jobId", jobId);
+      form.append("jobId", job.id);
       if (includePool) form.append("includePool", "true");
       form.append("provider", provider);
       form.append("model", judgeModel);
@@ -135,62 +96,50 @@ export function NewScreeningForm(props: NewScreeningFormProps) {
     <div className="flex flex-wrap items-start gap-[22px]">
       <div className="flex min-w-0 flex-[3_1_560px] flex-col gap-5">
         <header>
-          <h1 className="m-0 font-display text-[28px] font-bold text-fg">New screening</h1>
-          <p className="mt-1 text-sm text-muted">Job, requirements, resumes, model. Then run.</p>
+          <h1 className="m-0 font-display text-[28px] font-bold text-fg">Screen resumes</h1>
+          <p className="mt-1 text-sm text-muted">
+            Pick a job, upload resumes, choose a model, run. Jobs are managed in Jobs.
+          </p>
         </header>
-
-        {props.notice ? <Notice tone="info">{props.notice}</Notice> : null}
-        {createdJobId && mode === "new" ? (
-          <Notice tone="info" role="status">
-            The job is saved. Its criteria are locked now; fix the problem below and run again.
-          </Notice>
-        ) : null}
 
         <Card className="p-5">
           <SectionTitle n={1}>Job</SectionTitle>
-          <div className="mt-3.5 flex flex-col gap-3.5">
-            <Field label="Job title" htmlFor="job-title">
-              <Input
-                id="job-title"
-                value={title}
-                required={mode === "new"}
-                disabled={locked}
-                onChange={(e) => setTitle(e.target.value)}
-              />
+          <div className="mt-3.5">
+            <Field label="Screen against" htmlFor="screen-job">
+              <Select id="screen-job" value={jobId} onChange={(e) => setJobId(e.target.value)} disabled={busy}>
+                {job ? null : <option value="">Pick a job</option>}
+                {jobs.map((j) => (
+                  <option key={j.id} value={j.id} disabled={j.requirements.length === 0}>
+                    {j.title}
+                    {j.requirements.length === 0 ? " (no requirements yet)" : ""}
+                  </option>
+                ))}
+              </Select>
             </Field>
-            {mode === "new" && !createdJobId ? (
-              <>
-                <Field label="Job description" htmlFor="job-description">
-                  <Textarea
-                    id="job-description"
-                    rows={4}
-                    placeholder="Paste the job description"
-                    value={jobDescription}
-                    onChange={(e) => setJobDescription(e.target.value)}
-                  />
-                </Field>
-                <div className="flex flex-wrap items-center justify-end gap-3">
-                  {extractError ? <span role="alert" className="text-[13px] text-danger-text">{extractError}</span> : null}
-                  <Button onClick={extract} disabled={extracting || !jobDescription.trim()} className="border border-accent-text text-accent-text">
-                    {extracting ? "Extracting…" : "Extract requirements"}
-                  </Button>
-                </div>
-              </>
-            ) : props.initialJobDescription ? (
-              <details className="text-sm text-body">
-                <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-accent-text">Job description</summary>
-                <p className="mt-1 whitespace-pre-line">{props.initialJobDescription}</p>
-              </details>
-            ) : null}
+            <p className="mt-2 text-[13px] text-muted">
+              Only open jobs are listed. Need a new job or different weights?{" "}
+              <Link href="/jobs" className="font-semibold text-accent-text hover:underline">
+                Manage jobs
+              </Link>
+            </p>
           </div>
         </Card>
 
-        <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-            <SectionTitle n={2}>Requirements</SectionTitle>
-            {locked ? <span className="text-xs text-muted">Locked: this job already has a screening.</span> : null}
+        <Card className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SectionTitle n={2}>Requirements this run uses</SectionTitle>
+            {job ? (
+              <Link href={`/jobs?edit=${job.id}`} className="inline-flex min-h-11 items-center text-[13px] font-semibold text-accent-text hover:underline">
+                Edit in Jobs
+              </Link>
+            ) : null}
           </div>
-          <RequirementsEditor rows={rows} onRowsChange={setRows} locked={locked} />
+          <RequirementChips requirements={requirements} />
+          {job ? (
+            <p className="mt-2.5 text-xs text-muted">
+              Read-only here, snapshot of requirements v{job.requirementsVersion}. Must-haves rated 2 or lower gate the candidate.
+            </p>
+          ) : null}
         </Card>
 
         <Card className="p-5">
@@ -241,7 +190,8 @@ export function NewScreeningForm(props: NewScreeningFormProps) {
         <section className="rounded-card bg-ink p-5 text-white" aria-labelledby="run-summary">
           <div className="text-[13px] text-slate-400">{blockers.length === 0 ? "Ready to run" : "Not ready yet"}</div>
           <h2 id="run-summary" className="m-0 mt-1 font-display text-[22px] font-bold">
-            {files.length} {files.length === 1 ? "resume" : "resumes"} · {rows.length} {rows.length === 1 ? "requirement" : "requirements"}
+            {files.length} {files.length === 1 ? "resume" : "resumes"} · {requirements.length}{" "}
+            {requirements.length === 1 ? "requirement" : "requirements"}
           </h2>
           <div className="mt-1 text-[13px] text-slate-300">
             {includePool ? "Up to" : "About"} {calls} judge calls, {limits.concurrency} at a time

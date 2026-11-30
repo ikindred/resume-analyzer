@@ -18,13 +18,16 @@ export interface NewRun {
   judgeModel: string;
   embeddingModel: string;
   total: number;
+  /** The job's requirements version at run time; the worker judges against exactly this version. */
+  requirementsVersion: number;
 }
 
 export async function createRun(db: Queryable, input: NewRun): Promise<string> {
   const res = await db.query<{ id: string }>(
     `INSERT INTO screening_runs
-       (job_description_id, provider, extract_model, judge_model, embedding_model, total)
-     VALUES ($1, $2, $3, $4, $5, $6)
+       (job_description_id, provider, extract_model, judge_model, embedding_model, total,
+        requirements_version)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING id`,
     [
       input.jobDescriptionId,
@@ -33,6 +36,7 @@ export async function createRun(db: Queryable, input: NewRun): Promise<string> {
       input.judgeModel,
       input.embeddingModel,
       input.total,
+      input.requirementsVersion,
     ],
   );
   return res.rows[0].id;
@@ -106,6 +110,8 @@ export interface RunFileJob {
   /** Set for a talent pool entry: the stored resume to screen (no upload bytes). */
   resumeId: string | null;
   jobDescriptionId: string | null;
+  /** Snapshot of the job's requirements version when the run was created (NULL on very old runs). */
+  requirementsVersion: number | null;
   provider: string;
   extractModel: string;
   judgeModel: string;
@@ -120,12 +126,13 @@ export async function getRunFileJob(db: Queryable, id: string): Promise<RunFileJ
     content: Buffer | null;
     resume_id: string | null;
     job_description_id: string | null;
+    requirements_version: number | null;
     provider: string;
     extract_model: string;
     judge_model: string;
   }>(
     `SELECT f.id, f.run_id, f.file_name, f.status, f.content, f.resume_id,
-            r.job_description_id, r.provider, r.extract_model, r.judge_model
+            r.job_description_id, r.requirements_version, r.provider, r.extract_model, r.judge_model
        FROM run_files f JOIN screening_runs r ON r.id = f.run_id
       WHERE f.id = $1`,
     [id],
@@ -140,6 +147,7 @@ export async function getRunFileJob(db: Queryable, id: string): Promise<RunFileJ
     content: row.content,
     resumeId: row.resume_id,
     jobDescriptionId: row.job_description_id,
+    requirementsVersion: row.requirements_version,
     provider: row.provider,
     extractModel: row.extract_model,
     judgeModel: row.judge_model,

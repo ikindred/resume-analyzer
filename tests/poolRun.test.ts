@@ -59,10 +59,13 @@ describe("startPoolRun", () => {
   const send = vi.fn();
 
   const handler =
-    (over: { job?: boolean; requirements?: number; rows?: unknown[] } = {}): RowHandler =>
+    (over: { job?: boolean; status?: string; requirements?: number; rows?: unknown[] } = {}): RowHandler =>
     (call, index) => {
-      if (call.text.includes("SELECT 1 FROM job_descriptions")) return over.job === false ? [] : [{ x: 1 }];
-      if (call.text.includes("count(*) AS n FROM job_requirements")) return [{ n: String(over.requirements ?? 3) }];
+      if (call.text.includes("FROM job_descriptions j WHERE j.id")) {
+        return over.job === false
+          ? []
+          : [{ status: over.status ?? "open", requirements_version: 2, n: over.requirements ?? 3 }];
+      }
       if (call.text.includes("LEFT JOIN LATERAL")) return over.rows ?? [entryRow("a"), entryRow("b")];
       if (call.text.includes("INSERT INTO screening_runs")) return [{ id: RUN }];
       if (call.text.includes("INSERT INTO run_files")) return [{ id: `file-${index}` }];
@@ -84,7 +87,8 @@ describe("startPoolRun", () => {
     expect(result).toMatchObject({ ok: true, runId: RUN, jobId: JOB, total: 2, skipped: [] });
 
     const run = calls.find((c) => c.text.includes("INSERT INTO screening_runs"))!;
-    expect(run.values).toEqual([JOB, "anthropic", expect.any(String), "claude-sonnet-5-5", expect.any(String), 2]);
+    // The run snapshots the job's current requirements version (2 here).
+    expect(run.values).toEqual([JOB, "anthropic", expect.any(String), "claude-sonnet-5-5", expect.any(String), 2, 2]);
 
     const files = calls.filter((c) => c.text.includes("INSERT INTO run_files"));
     expect(files).toHaveLength(2);
@@ -118,7 +122,13 @@ describe("startPoolRun", () => {
       ok: false,
       status: 400,
     });
-    [missing, empty].forEach(({ calls }) => {
+    const closed = fakePool(handler({ status: "closed" }));
+    expect(await startPoolRun(closed.pool, { jobId: JOB, candidateIds: ["a"], selection: SELECTION })).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringContaining("Only open jobs"),
+    });
+    [missing, empty, closed].forEach(({ calls }) => {
       expect(calls.some((c) => c.text.includes("INSERT INTO screening_runs"))).toBe(false);
     });
   });

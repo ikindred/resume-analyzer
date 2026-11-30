@@ -20,7 +20,7 @@ Legend: **[you]** = what the user does · **[hood]** = under the hood · **[dele
 1. **[you]** Pick an existing open job from a dropdown ("Manage jobs" links to Jobs).
 2. **[you]** Upload PDF / .docx, tick consent, choose provider + model, Run.
 3. **[hood]** `POST /api/runs { jobId, … }` → 400 unless the job exists and is open → `screening_runs` (queued, with the job's requirements_version); sha256 per file.
-4. **[hood]** Known hash → reuse the resume. New → save original to `STORAGE_DIR`, extract text (unpdf / mammoth), OCR if scanned.
+4. **[hood]** Known hash → reuse the resume. New → the upload waits in `run_files.content` (cleared once processed; no files on disk), extract text (unpdf / mammoth), OCR if scanned.
 5. **[hood]** Structured extraction (LLM) → upsert candidate by email hash; YOE, gaps, companies computed in code (`resumes.facts`).
 6. **[hood]** Chunk by section → embed → `resume_chunks` (pgvector + tsvector).
 7. **[hood]** pg-boss worker, per requirement: hybrid retrieve top 5 chunks (RRF) → judge → rating + confidence + cited chunk ids (unknown ids dropped). `yoe` judged in code.
@@ -38,5 +38,5 @@ Legend: **[you]** = what the user does · **[hood]** = under the hood · **[dele
    - **4a. Delete candidate** → `DELETE /api/candidates/:id`
    - **4b. Delete this resume only** (wrong CV) → `DELETE /api/resumes/:id`
 5. **[hood]** One transaction. 4a: `UPDATE llm_usage SET application_id = NULL` for their applications → delete candidate → cascades resumes, resume_chunks, applications, criterion_scores, interview_questions. 4b: delete that resume, its chunks, and the applications/scores that used it; the candidate stays.
-6. **[hood]** After commit: stored original files removed. `llm_usage` rows kept (billing history stays, no link to the person).
+6. **[hood]** In the same transaction: the person's `run_files` rows are deleted (file names can hold names) and the v1 copy in `saved_candidates` of a backfilled resume goes too. No originals are stored on disk. `llm_usage` rows kept (billing history stays, no link to the person).
 7. **[hood]** `deletion_log` row: entity, id, file hash, reason, counts. No names, emails or resume text.

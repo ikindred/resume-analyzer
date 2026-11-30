@@ -12,7 +12,7 @@ the data shape each screen needs.
 |---|---|---|
 | 01-job-shortlist.html | `/jobs/[id]` | Stat tiles, requirement chips with weights, ranked table, Passed gate / Gated tabs |
 | 02-candidate-evidence.html | `/jobs/[id]/candidates/[appId]` | Score ring, recruiter rating, criterion list → cited evidence chunks, computed facts, summary, interview questions |
-| 03-screen-resumes.html | `/screen` | Open-job dropdown (no job creation), read-only requirement chips, upload + consent, provider toggle (Anthropic/OpenAI) + model cards, run summary |
+| 03-new-screening.html | `/screen` | Open-job dropdown (no job creation), read-only requirement chips, upload + consent, provider toggle (Anthropic/OpenAI) + model cards, run summary |
 | 04-talent-pool.html | `/talent-pool` | Free-text hybrid search, filter chips, match-against-job, results with matched chunk snippet, Delete… dialog (delete resume vs delete candidate) |
 | 05-jobs.html | `/jobs` | Jobs table with Edit / Delete, editor panel (title, location, status, JD → extract requirements, weights), archive-vs-delete confirm |
 

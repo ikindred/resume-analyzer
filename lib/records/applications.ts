@@ -37,6 +37,8 @@ export interface NewApplication {
   runId?: string | null;
   /** A must-have rated <= 2 or a failed facts gate (see `lib/scoring/rankScore.ts`). */
   gated?: boolean;
+  /** Requirements version the scores were judged against; an existing value is kept when omitted. */
+  requirementsVersion?: number | null;
 }
 
 /**
@@ -49,14 +51,16 @@ export async function upsertApplication(
 ): Promise<{ id: string }> {
   const res = await db.query<{ id: string }>(
     `INSERT INTO applications
-       (candidate_id, job_description_id, resume_id, rank_score, summary, run_id, gated)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+       (candidate_id, job_description_id, resume_id, rank_score, summary, run_id, gated,
+        requirements_version)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (candidate_id, job_description_id) DO UPDATE SET
        resume_id = EXCLUDED.resume_id,
        rank_score = EXCLUDED.rank_score,
        summary = EXCLUDED.summary,
        run_id = COALESCE(EXCLUDED.run_id, applications.run_id),
        gated = EXCLUDED.gated,
+       requirements_version = COALESCE(EXCLUDED.requirements_version, applications.requirements_version),
        updated_at = now()
      RETURNING id`,
     [
@@ -67,6 +71,7 @@ export async function upsertApplication(
       input.summary,
       input.runId ?? null,
       input.gated ?? false,
+      input.requirementsVersion ?? null,
     ],
   );
   return { id: res.rows[0].id };

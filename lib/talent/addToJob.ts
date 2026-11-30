@@ -94,14 +94,24 @@ export async function startPoolRun(pool: Pool, input: StartPoolRunInput): Promis
   const judge = resolveSelection(input.selection, "judge", env);
   const extract = resolveSelection({ provider: judge.provider }, "extract", env);
 
-  const job = await pool.query("SELECT 1 FROM job_descriptions WHERE id = $1", [input.jobId]);
-  if (job.rows.length === 0) return { ok: false, status: 404, error: "Job not found.", skipped: [] };
-
-  const reqs = await pool.query<{ n: string }>(
-    "SELECT count(*) AS n FROM job_requirements WHERE job_description_id = $1",
+  const found = await pool.query<{ status: string; requirements_version: number; n: number }>(
+    `SELECT j.status, j.requirements_version,
+            (SELECT count(*)::int FROM job_requirements r
+              WHERE r.job_description_id = j.id AND r.version = j.requirements_version) AS n
+       FROM job_descriptions j WHERE j.id = $1`,
     [input.jobId],
   );
-  if (Number(reqs.rows[0]?.n ?? 0) === 0) {
+  const job = found.rows[0];
+  if (!job) return { ok: false, status: 404, error: "Job not found.", skipped: [] };
+  if (job.status !== "open") {
+    return {
+      ok: false,
+      status: 400,
+      error: `This job is ${job.status}. Only open jobs can take candidates.`,
+      skipped: [],
+    };
+  }
+  if (job.n === 0) {
     return { ok: false, status: 400, error: "This job has no requirements to screen against.", skipped: [] };
   }
 
@@ -121,6 +131,7 @@ export async function startPoolRun(pool: Pool, input: StartPoolRunInput): Promis
       judgeModel: judge.model,
       embeddingModel: getEmbeddingConfig().model,
       total: entries.length,
+      requirementsVersion: job.requirements_version,
     });
     return { runId: id, fileIds: await insertPoolRunFiles(db, id, entries) };
   });
