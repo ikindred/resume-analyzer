@@ -10,6 +10,8 @@ interface RunBannerProps {
   jobId: string;
 }
 
+const DRAIN_KICK_MS = 5000;
+
 type BannerState =
   | { kind: "watching"; progress: RunProgress | null }
   | { kind: "finished"; progress: RunProgress }
@@ -24,21 +26,34 @@ export function RunBanner({ runId, jobId }: RunBannerProps) {
   useEffect(() => {
     const controller = new AbortController();
     setState({ kind: "watching", progress: null });
+
+    // There is no always-on worker: while this banner is open it asks the server to work through the
+    // queue. The call answers at once and does nothing when nothing is waiting or files are in progress.
+    const kick = () =>
+      void fetch("/api/queue/drain", { method: "POST", signal: controller.signal }).catch(() => {});
+    kick();
+    const timer = setInterval(kick, DRAIN_KICK_MS);
+
     pollRun(runId, (progress) => setState({ kind: "watching", progress }), {
       signal: controller.signal,
     })
       .then((final) => {
+        clearInterval(timer);
         setState({ kind: "finished", progress: final });
         router.refresh();
       })
       .catch((err: unknown) => {
+        clearInterval(timer);
         if (controller.signal.aborted) return;
         setState({
           kind: "error",
           message: err instanceof Error ? err.message : "Could not read screening progress.",
         });
       });
-    return () => controller.abort();
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
   }, [runId, attempt, router]);
 
   const dismiss = () => router.replace(`/jobs/${jobId}`);
@@ -78,7 +93,7 @@ export function RunBanner({ runId, jobId }: RunBannerProps) {
   return (
     <Notice tone="info" role="status">
       <div className="font-semibold">
-        {queued ? "Screening queued. It starts when the worker picks it up." : `Screening: ${done} of ${total} resumes done`}
+        {queued ? "Screening queued. It starts in a few seconds." : `Screening: ${done} of ${total} resumes done`}
       </div>
       {total > 0 ? (
         <div
