@@ -31,6 +31,28 @@ describe("pollRun", () => {
     expect(fetchImpl).toHaveBeenCalledWith("/api/runs/run-1", expect.objectContaining({ cache: "no-store" }));
   });
 
+  it("keeps the per-file status and drops malformed file rows", async () => {
+    const files = [
+      { fileName: "a.pdf", status: "done" },
+      { fileName: "b.pdf", status: "queued" },
+      { fileName: "c.pdf", status: "weird" },
+      { status: "done" },
+      null,
+    ];
+    const fetchImpl = vi.fn(async () => json(run("done", 3, { files })));
+    const last = await pollRun("run-1", () => {}, { fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(last.files).toEqual([
+      { fileName: "a.pdf", status: "done" },
+      { fileName: "b.pdf", status: "queued" },
+    ]);
+  });
+
+  it("answers an empty file list when the server sends none", async () => {
+    const fetchImpl = vi.fn(async () => json(run("done", 3)));
+    const last = await pollRun("run-1", () => {}, { fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(last.files).toEqual([]);
+  });
+
   it("stops on a failed run and keeps its error", async () => {
     const fetchImpl = vi.fn(async () => json(run("failed", 0, { failed: 3, error: "Every file failed." })));
     const last = await pollRun("run-1", () => {}, { fetchImpl: fetchImpl as unknown as typeof fetch });

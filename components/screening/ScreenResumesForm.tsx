@@ -85,7 +85,7 @@ export function ScreenResumesForm(props: ScreenResumesFormProps) {
         { method: "POST", body: form },
         "Could not start the screening.",
       );
-      router.push(`/jobs/${started.jobId}?runId=${started.runId}`);
+      router.push(`/jobs/${started.jobId}/screening/${started.runId}`);
     } catch (err) {
       setError(errorMessage(err, "Could not start the screening."));
       setBusy(false);

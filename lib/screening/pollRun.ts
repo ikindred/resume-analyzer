@@ -2,12 +2,18 @@
  * Browser helper: poll `GET /api/runs/:id` until the screening run finishes. The run itself is
  * started by `POST /api/runs`; this only watches it.
  */
+export interface RunProgressFile {
+  fileName: string;
+  status: "queued" | "done" | "failed";
+}
+
 export interface RunProgress {
   status: string;
   total: number;
   completed: number;
   failed: number;
   error: string | null;
+  files: RunProgressFile[];
 }
 
 export interface PollRunOptions {
@@ -24,6 +30,20 @@ const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 
 export const isRunFinished = (status: string): boolean => status === "done" || status === "failed";
 
+const FILE_STATUSES: ReadonlySet<string> = new Set(["queued", "done", "failed"]);
+
+/** Keeps only well-formed file rows from the run response. */
+function readFiles(value: unknown): RunProgressFile[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    const file = entry as { fileName?: unknown; status?: unknown } | null;
+    if (typeof file?.fileName !== "string" || typeof file.status !== "string" || !FILE_STATUSES.has(file.status)) {
+      return [];
+    }
+    return [{ fileName: file.fileName, status: file.status as RunProgressFile["status"] }];
+  });
+}
+
 async function readProgress(res: Response): Promise<RunProgress> {
   const data = (await res.json().catch(() => ({}))) as Partial<RunProgress> & { error?: unknown };
   if (!res.ok) {
@@ -35,6 +55,7 @@ async function readProgress(res: Response): Promise<RunProgress> {
     completed: Number(data.completed ?? 0),
     failed: Number(data.failed ?? 0),
     error: typeof data.error === "string" ? data.error : null,
+    files: readFiles(data.files),
   };
 }
 

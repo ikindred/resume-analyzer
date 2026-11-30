@@ -243,6 +243,22 @@ export interface RunSummary {
   files: RunFileSummary[];
 }
 
+/**
+ * The newest run of a job that has not finished. Screening only advances while someone watches it
+ * (there is no always-on worker), so the job page uses this to pick a run back up after the tab
+ * that started it was closed.
+ */
+export async function getActiveRunId(db: Queryable, jobId: string): Promise<string | null> {
+  const res = await db.query<{ id: string }>(
+    `SELECT id FROM screening_runs
+      WHERE job_description_id = $1 AND status IN ('queued', 'running')
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [jobId],
+  );
+  return res.rows[0]?.id ?? null;
+}
+
 export async function getRun(db: Queryable, id: string): Promise<RunSummary | null> {
   const run = await db.query<{
     id: string;
