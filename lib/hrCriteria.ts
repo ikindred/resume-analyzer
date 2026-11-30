@@ -1,5 +1,9 @@
 /** HR screening criteria (session-only on client; sent as JSON in FormData). */
 
+/**
+ * No age or other protected-trait fields (RA 10911). Saved JSON that still has
+ * `minAge` / `maxAge` stays parseable: `parseHrCriteriaJson` ignores unknown keys.
+ */
 export interface HrCriteria {
   mustHaveSkills: string[];
   niceToHaveSkills: string[];
@@ -7,8 +11,6 @@ export interface HrCriteria {
   personalityTraits: string[];
   achievements: string[];
   schools: string[];
-  minAge: number | null;
-  maxAge: number | null;
   minYearsExperience: number | null;
   maxGapMonthsAfterCompany: number | null;
   maxGapMonthsAfterGraduation: number | null;
@@ -23,8 +25,6 @@ export const EMPTY_HR_CRITERIA: HrCriteria = {
   personalityTraits: [],
   achievements: [],
   schools: [],
-  minAge: null,
-  maxAge: null,
   minYearsExperience: null,
   maxGapMonthsAfterCompany: null,
   maxGapMonthsAfterGraduation: null,
@@ -59,8 +59,6 @@ export function parseHrCriteriaJson(raw: string | null | undefined): HrCriteria 
       personalityTraits: strArr(o.personalityTraits),
       achievements: strArr(o.achievements),
       schools: strArr(o.schools),
-      minAge: num(o.minAge),
-      maxAge: num(o.maxAge),
       minYearsExperience: num(o.minYearsExperience),
       maxGapMonthsAfterCompany: num(o.maxGapMonthsAfterCompany),
       maxGapMonthsAfterGraduation: num(o.maxGapMonthsAfterGraduation),

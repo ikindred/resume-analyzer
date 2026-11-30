@@ -180,8 +180,6 @@ function criteriaSummary(c: HrCriteria): string {
   if (c.achievements.length)
     parts.push(`Achievements: ${c.achievements.join(", ")}`);
   if (c.schools.length) parts.push(`Schools: ${c.schools.join(", ")}`);
-  if (c.minAge != null || c.maxAge != null)
-    parts.push(`Age range: ${c.minAge ?? "?"}–${c.maxAge ?? "?"}`);
   if (c.minYearsExperience != null)
     parts.push(`Min years experience: ${c.minYearsExperience}`);
   if (c.maxCompanies != null)

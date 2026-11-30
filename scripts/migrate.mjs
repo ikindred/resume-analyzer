@@ -2,6 +2,8 @@ import "./load-env.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
+import { poolConnection } from "../lib/databaseSsl.mjs";
+import { renderMigration } from "./renderMigration.mjs";
 
 /** Same rules as `lib/databaseUrl.ts` (pg sslmode forward-compat warning). */
 function normalizeDatabaseUrl(url) {
@@ -21,7 +23,7 @@ function getDatabaseUrl() {
 }
 
 async function main() {
-  const pool = new Pool({ connectionString: getDatabaseUrl() });
+  const pool = new Pool(poolConnection(getDatabaseUrl()));
   const migrationsDir = path.join(process.cwd(), "migrations");
   const files = fs
     .readdirSync(migrationsDir)
@@ -51,7 +53,10 @@ async function main() {
     for (const file of files) {
       if (appliedSet.has(file)) continue;
 
-      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
+      const sql = renderMigration(
+        fs.readFileSync(path.join(migrationsDir, file), "utf8"),
+        process.env,
+      );
       console.log(`Applying ${file}...`);
       await client.query(sql);
       await client.query("INSERT INTO schema_migrations (filename) VALUES ($1)", [

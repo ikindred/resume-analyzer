@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Candidate evidence</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#F4F6F9}
+a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#0B1B2E;background:#F4F6F9">
+
+<nav aria-label="Main" style="flex:1 1 220px;max-width:260px;background:#0B1B2E;color:#C9D4E3;padding:24px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;align-items:center;gap:10px;padding:0 8px">
+<div style="width:32px;height:32px;border-radius:8px;background:#14B8A6;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk';font-weight:700;color:#0B1B2E">iQ</div>
+<div style="font-family:'Space Grotesk';font-weight:700;font-size:18px;color:#fff">ResumeIQ</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:14px">
+<a href="Jobs.dc.html" style="padding:10px 12px;border-radius:8px;background:#16304D;color:#fff;font-weight:600">Jobs</a>
+<a href="TalentPool.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Talent pool</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Screen resumes</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Settings</a>
+</div>
+</nav>
+
+<main style="flex:999 1 560px;min-width:0;padding:28px 36px 48px;box-sizing:border-box;display:flex;flex-direction:column;gap:22px">
+
+<div style="font-size:13px;color:#5B6B7F"><a href="Jobs.dc.html">Jobs</a> / <a href="Main.dc.html">Senior Full-Stack Developer</a> / Candidate A</div>
+
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:22px 24px;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between">
+<div style="display:flex;gap:18px;align-items:center">
+<div style="width:76px;height:76px;border-radius:50%;background:conic-gradient(#14B8A6 0 88%,#E8EDF3 88% 100%);display:flex;align-items:center;justify-content:center">
+<div style="width:60px;height:60px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk';font-weight:700;font-size:22px">88</div></div>
+<div>
+<h1 style="margin:0;font-family:'Space Grotesk';font-size:26px;font-weight:700">Candidate A</h1>
+<div style="font-size:14px;color:#5B6B7F;margin-top:2px">Full-Stack Engineer · Rank #1 of 15 passed</div>
+<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+<span style="padding:3px 10px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:600">All must-haves met</span>
+<span style="padding:3px 10px;border-radius:999px;background:#DBEAFE;color:#1E40AF;font-size:12px;font-weight:600">Interview</span>
+<span style="padding:3px 10px;border-radius:999px;background:#EEF2F7;color:#334155;font-size:12px;font-weight:600">Also applied: 1 other job</span>
+</div></div></div>
+<div style="display:flex;flex-direction:column;gap:10px;align-items:flex-end">
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button type="button" style="min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:600;color:#0B1B2E">View resume</button>
+<button type="button" style="min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:600;color:#9F1239">Reject</button>
+<button type="button" style="min-height:44px;padding:0 16px;border-radius:10px;border:0;background:#0B1B2E;font:inherit;font-weight:600;color:#fff">Move to offer</button>
+</div>
+<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:#5B6B7F">Recruiter rating
+<sc-for list="{{stars}}" as="s" hint-placeholder-count="5"><button type="button" onClick="{{s.pick}}" aria-label="Rate {{s.n}}" style="width:30px;height:30px;border-radius:8px;border:1px solid #D5DCE5;background:{{s.bg}};color:{{s.fg}};font:inherit;font-weight:700;font-size:12px">{{s.n}}</button></sc-for>
+</div></div>
+</section>
+
+<div style="display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start">
+
+<section style="flex:3 1 520px;min-width:0;background:#fff;border:1px solid #E3E8EF;border-radius:14px;overflow:hidden">
+<div style="padding:16px 20px;border-bottom:1px solid #E3E8EF;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+<h2 style="margin:0;font-size:15px;font-weight:700">Criterion scores</h2>
+<span style="font-size:12px;color:#5B6B7F">Pick a criterion to see the resume text it cites</span></div>
+<sc-for list="{{crit}}" as="c" hint-placeholder-count="7">
+<button type="button" onClick="{{c.pick}}" style="display:flex;width:100%;text-align:left;gap:14px;align-items:center;padding:13px 20px;border:0;border-top:1px solid #EEF1F5;background:{{c.bg}};font:inherit;color:#0B1B2E;cursor:pointer">
+<span style="flex:1;min-width:0"><span style="font-size:11px;font-weight:700;color:{{c.kfg}};text-transform:uppercase;letter-spacing:.05em">{{c.kind}} ×{{c.w}}</span><span style="display:block;font-weight:600;font-size:14px">{{c.label}}</span></span>
+<span style="font-size:12px;color:#5B6B7F;width:80px">conf {{c.conf}}</span>
+<span style="display:flex;gap:3px"><sc-for list="{{c.dots}}" as="d" hint-placeholder-count="5"><span style="width:14px;height:14px;border-radius:4px;background:{{d}}"></span></sc-for></span>
+<span style="font-family:'Space Grotesk';font-weight:700;width:28px;text-align:right">{{c.rating}}/5</span>
+</button>
+</sc-for>
+<div style="margin:0;padding:18px 20px;background:#F7FAFC;border-top:1px solid #E3E8EF">
+<div style="font-size:12px;font-weight:700;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Evidence · {{sel.label}}</div>
+<div style="font-size:14px;color:#334155;margin-top:6px">{{sel.why}}</div>
+<sc-for list="{{sel.chunks}}" as="k" hint-placeholder-count="2">
+<blockquote style="margin:10px 0 0;padding:12px 14px;background:#fff;border:1px solid #E3E8EF;border-radius:10px;font-size:14px;line-height:1.5">
+<span style="display:inline-block;font-size:11px;font-weight:700;color:#0F766E;background:#E6F7F4;border-radius:6px;padding:2px 7px;margin-bottom:6px">{{k.tag}}</span><br>{{k.text}}</blockquote>
+</sc-for>
+</div>
+</section>
+
+<div style="flex:2 1 340px;min-width:0;display:flex;flex-direction:column;gap:22px">
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:18px 20px">
+<h2 style="margin:0 0 12px;font-size:15px;font-weight:700">Computed facts</h2>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div><div style="font-family:'Space Grotesk';font-size:24px;font-weight:700">7.2</div><div style="font-size:12px;color:#5B6B7F">Years exp.</div></div>
+<div><div style="font-family:'Space Grotesk';font-size:24px;font-weight:700">3</div><div style="font-size:12px;color:#5B6B7F">Companies</div></div>
+<div><div style="font-family:'Space Grotesk';font-size:24px;font-weight:700">4 mo</div><div style="font-size:12px;color:#5B6B7F">Longest gap</div></div>
+</div>
+<div style="font-size:12px;color:#5B6B7F;margin-top:12px">From parsed dates, not estimated by the model.</div>
+</section>
+
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:18px 20px">
+<h2 style="margin:0 0 10px;font-size:15px;font-weight:700">Summary</h2>
+<div style="font-size:13px;font-weight:700;color:#166534">Strengths</div>
+<p style="margin:4px 0 12px;font-size:14px;line-height:1.5;color:#334155">[AI strengths summary, citing chunks]</p>
+<div style="font-size:13px;font-weight:700;color:#B45309">Concerns</div>
+<p style="margin:4px 0 0;font-size:14px;line-height:1.5;color:#334155">[AI concerns summary, citing chunks]</p>
+</section>
+
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:18px 20px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0;font-size:15px;font-weight:700">Interview questions</h2>
+<button type="button" style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-size:13px;font-weight:600;color:#0B1B2E">Regenerate</button></div>
+<div style="font-size:12px;color:#5B6B7F;margin-top:4px">Aimed at weak or low-confidence criteria</div>
+<sc-for list="{{qs}}" as="q" hint-placeholder-count="3">
+<div style="margin-top:14px;padding-top:14px;border-top:1px solid #EEF1F5">
+<span style="font-size:11px;font-weight:700;color:#92400E;background:#FEF3E2;border-radius:6px;padding:2px 7px">{{q.topic}}</span>
+<div style="font-size:14px;font-weight:600;margin-top:6px;line-height:1.45">{{q.q}}</div>
+<div style="font-size:13px;color:#5B6B7F;margin-top:4px">{{q.why}}</div></div>
+</sc-for>
+</section>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { sel: 0, stars: 4 }; }
+renderVals() {
+const K = { Must: '#0B5A54', Nice: '#334155', Soft: '#92400E' };
+const raw = [
+['Must', 3, 'React', 5, '0.92', 'Led the React front end across two roles.', [['#exp-1 · Lead Engineer', '[Resume bullet about React work]'], ['#skills', '[Skills line listing React]']]],
+['Must', 3, 'Node.js', 4, '0.88', 'Built and ran Node services in production.', [['#exp-1 · Lead Engineer', '[Resume bullet about Node.js APIs]']]],
+['Must', 2, 'PostgreSQL', 4, '0.81', 'Schema design and query tuning mentioned.', [['#exp-2 · Developer', '[Resume bullet about PostgreSQL]']]],
+['Must', 2, '5+ yrs experience', 5, '1.00', 'Computed from dates: 7.2 years.', [['#facts', 'Computed from parsed employment dates']]],
+['Nice', 1, 'AWS', 3, '0.64', 'Some deployment work; services not named.', [['#exp-2 · Developer', '[Resume bullet about deployments]']]],
+['Nice', 1, 'Payments / fintech', 2, '0.41', 'No direct payments work found.', []],
+['Soft', 1, 'Team lead', 4, '0.77', 'Managed a small team in latest role.', [['#exp-1 · Lead Engineer', '[Resume bullet about leading a team]']]]
+];
+const crit = raw.map(([kind, w, label, rating, conf], i) => ({
+kind, w, label, rating, conf, kfg: K[kind],
+bg: this.state.sel === i ? '#F0FAF8' : '#fff',
+dots: [1, 2, 3, 4, 5].map((n) => n <= rating ? (rating <= 2 ? '#F59E0B' : '#14B8A6') : '#E8EDF3'),
+pick: () => this.setState({ sel: i })
+}));
+const s = raw[this.state.sel];
+const sel = { label: s[2], why: s[5], chunks: s[6].map(([tag, text]) => ({ tag, text })) };
+const stars = [1, 2, 3, 4, 5].map((n) => ({ n, bg: n <= this.state.stars ? '#0B1B2E' : '#fff', fg: n <= this.state.stars ? '#fff' : '#5B6B7F', pick: () => this.setState({ stars: n }) }));
+const qs = [
+{ topic: 'Payments / fintech', q: 'Walk me through a time you handled money movement or reconciliation in a system you built.', why: 'Rated 2/5: no cited evidence of payments work.' },
+{ topic: 'AWS', q: 'Which AWS services did you own end to end, and how did you handle deploys and rollbacks?', why: 'Rated 3/5 with low confidence: deployment bullet names no services.' },
+{ topic: 'Ownership', q: 'Tell me about a production incident you led. What did you change afterwards?', why: 'Checks ownership claims from the team lead bullet.' }
+];
+return { crit, sel, stars, qs };
+}
+}
+</script>
+</body>
+</html>

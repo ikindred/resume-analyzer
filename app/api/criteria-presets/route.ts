@@ -11,7 +11,12 @@ export async function GET() {
     const res = await pool.query(
       "SELECT id, name, criteria, created_at FROM criteria_presets ORDER BY created_at DESC LIMIT 50",
     );
-    return NextResponse.json({ items: res.rows });
+    // Re-parse so legacy keys (e.g. minAge/maxAge) never reach the client.
+    const items = res.rows.map((row) => ({
+      ...row,
+      criteria: parseHrCriteriaJson(JSON.stringify(row.criteria)),
+    }));
+    return NextResponse.json({ items });
   } catch (err) {
     console.error("[criteria-presets][get]", err);
     return NextResponse.json(

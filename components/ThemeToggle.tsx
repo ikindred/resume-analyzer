@@ -14,7 +14,7 @@ export function ThemeToggle() {
   if (!mounted) {
     return (
       <div
-        className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white dark:border-white/15 dark:bg-white/10"
+        className="h-11 w-11 shrink-0 rounded-control border border-line-strong bg-surface"
         aria-hidden
       />
     );
@@ -26,7 +26,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={() => setTheme(isDark ? "light" : "dark")}
-      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-line-strong bg-surface text-body transition hover:bg-subtle"
       aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
     >
       {isDark ? (

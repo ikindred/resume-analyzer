@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jobs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#F4F6F9}
+a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#0B1B2E;background:#F4F6F9">
+
+<nav aria-label="Main" style="flex:1 1 220px;max-width:260px;background:#0B1B2E;color:#C9D4E3;padding:24px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;align-items:center;gap:10px;padding:0 8px">
+<div style="width:32px;height:32px;border-radius:8px;background:#14B8A6;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk';font-weight:700;color:#0B1B2E">iQ</div>
+<div style="font-family:'Space Grotesk';font-weight:700;font-size:18px;color:#fff">ResumeIQ</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:14px">
+<a href="Jobs.dc.html" style="padding:10px 12px;border-radius:8px;background:#16304D;color:#fff;font-weight:600">Jobs</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Screen resumes</a>
+<a href="TalentPool.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Talent pool</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Settings</a>
+</div>
+</nav>
+
+<main style="flex:999 1 560px;min-width:0;padding:28px 36px 48px;box-sizing:border-box;display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start">
+
+<div style="flex:3 1 520px;min-width:0;display:flex;flex-direction:column;gap:18px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
+<div><h1 style="margin:0;font-family:'Space Grotesk';font-size:28px;font-weight:700">Jobs</h1>
+<div style="font-size:14px;color:#5B6B7F;margin-top:4px">Create and maintain jobs here. Resumes are screened against them in Screen resumes.</div></div>
+<button type="button" onClick="{{newJob}}" style="min-height:44px;padding:0 18px;border-radius:10px;border:0;background:#0B1B2E;color:#fff;font:inherit;font-weight:600;font-size:14px">+ Add job</button>
+</div>
+
+<div style="display:flex;gap:6px;font-size:13px">
+<button type="button" style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #0B1B2E;background:#0B1B2E;color:#fff;font:inherit;font-weight:600">Open (3)</button>
+<button type="button" style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;color:#0B1B2E;font:inherit;font-weight:500">Closed (1)</button>
+<button type="button" style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;color:#0B1B2E;font:inherit;font-weight:500">Archived (2)</button>
+</div>
+
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;overflow:hidden">
+<div style="overflow-x:auto">
+<table style="width:100%;min-width:640px;border-collapse:collapse;font-size:14px">
+<thead><tr style="text-align:left;color:#5B6B7F;font-size:12px;text-transform:uppercase;letter-spacing:.05em">
+<th style="padding:12px 20px;font-weight:600">Job</th><th style="padding:12px 8px;font-weight:600">Requirements</th><th style="padding:12px 8px;font-weight:600">Applicants</th><th style="padding:12px 8px;font-weight:600">Status</th><th style="padding:12px 20px;font-weight:600;text-align:right">Actions</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{jobs}}" as="j" hint-placeholder-count="4">
+<tr style="border-top:1px solid #EEF1F5;background:{{j.bg}}">
+<td style="padding:14px 20px"><a href="Main.dc.html" style="color:#0B1B2E;font-weight:600">{{j.title}}</a><div style="font-size:12px;color:#5B6B7F">{{j.loc}} · updated {{j.when}}</div></td>
+<td style="padding:14px 8px;font-size:13px;color:#334155">{{j.reqs}}</td>
+<td style="padding:14px 8px;font-family:'Space Grotesk';font-weight:700">{{j.apps}}</td>
+<td style="padding:14px 8px"><span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:{{j.sbg}};color:{{j.sfg}}">{{j.status}}</span></td>
+<td style="padding:14px 20px;text-align:right;white-space:nowrap">
+<button type="button" onClick="{{j.edit}}" style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-size:13px;font-weight:600;color:#0B1B2E">Edit</button>
+<button type="button" onClick="{{j.del}}" aria-label="Delete {{j.title}}" style="min-height:36px;padding:0 12px;margin-left:6px;border-radius:8px;border:1px solid #FECDD3;background:#fff;font:inherit;font-size:13px;font-weight:600;color:#9F1239">Delete</button>
+</td></tr>
+</sc-for>
+</tbody></table></div>
+</section>
+
+<sc-if value="{{confirming}}" hint-placeholder-val="{{ false }}">
+<section role="alertdialog" aria-label="Delete job" style="background:#fff;border:2px solid #FDA4AF;border-radius:14px;padding:18px 20px">
+<div style="font-weight:700;font-size:15px">Delete “{{cj.title}}”?</div>
+<div style="font-size:14px;color:#334155;margin-top:6px;line-height:1.5">{{cj.msg}}</div>
+<div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end">
+<button type="button" onClick="{{cancel}}" style="min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:600;color:#0B1B2E">Cancel</button>
+<button type="button" onClick="{{cancel}}" style="min-height:40px;padding:0 14px;border-radius:10px;border:0;background:#9F1239;font:inherit;font-weight:600;color:#fff">{{cj.cta}}</button>
+</div></section>
+</sc-if>
+</div>
+
+<aside aria-label="Job editor" style="flex:2 1 380px;min-width:0;background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:16px;font-weight:700">{{editorTitle}}</h2>
+<span style="font-size:12px;color:#5B6B7F">Requirements v{{ver}}</span></div>
+<div><label for="t" style="display:block;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Job title</label>
+<input id="t" value="{{etitle}}" style="box-sizing:border-box;width:100%;height:44px;margin-top:6px;padding:0 12px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px"></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<div><label for="l" style="display:block;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Location</label>
+<input id="l" value="Makati · Hybrid" style="box-sizing:border-box;width:100%;height:44px;margin-top:6px;padding:0 12px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px"></div>
+<div><label for="s" style="display:block;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Status</label>
+<select id="s" style="box-sizing:border-box;width:100%;height:44px;margin-top:6px;padding:0 10px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px;background:#fff"><option>Open</option><option>Closed</option></select></div>
+</div>
+<div><label for="d" style="display:block;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Job description</label>
+<textarea id="d" rows="4" placeholder="Paste the job description" style="box-sizing:border-box;width:100%;margin-top:6px;padding:10px 12px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px;resize:vertical"></textarea>
+<div style="display:flex;justify-content:flex-end;margin-top:8px"><button type="button" style="min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #0F766E;background:#fff;color:#0F766E;font:inherit;font-weight:600;font-size:14px">Extract requirements</button></div></div>
+<div style="border-top:1px solid #EEF1F5;padding-top:12px">
+<div style="font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Requirements &amp; weights</div>
+<sc-for list="{{reqs}}" as="r" hint-placeholder-count="5">
+<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #F1F4F8">
+<span style="flex:1;font-size:14px;font-weight:600">{{r.label}}</span>
+<span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:{{r.bg}};color:{{r.fg}}">{{r.kind}}</span>
+<button type="button" onClick="{{r.dec}}" aria-label="Lower weight" style="width:30px;height:30px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:700">−</button>
+<b style="width:14px;text-align:center">{{r.w}}</b>
+<button type="button" onClick="{{r.inc}}" aria-label="Raise weight" style="width:30px;height:30px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:700">+</button>
+</div>
+</sc-for>
+<button type="button" style="margin-top:10px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-size:13px;font-weight:600;color:#0B1B2E">+ Add requirement</button>
+</div>
+<div style="padding:10px 12px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;font-size:13px;color:#78350F;line-height:1.5">Age can't be a criterion (RA 10911). Changing requirements after a screening marks existing scores stale; re-score from the job page.</div>
+<div style="display:flex;gap:8px;justify-content:flex-end">
+<button type="button" style="min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:600;color:#0B1B2E">Cancel</button>
+<button type="button" style="min-height:44px;padding:0 18px;border-radius:10px;border:0;background:#0B1B2E;font:inherit;font-weight:600;color:#fff">Save job</button>
+</div>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1060}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { sel: 0, del: null, w: [3, 3, 2, 2, 1] }; }
+renderVals() {
+const S = { Open: ['#DCFCE7', '#166534'], Closed: ['#EEF2F7', '#334155'] };
+const raw = [
+['Senior Full-Stack Developer', 'Makati · Hybrid', '2h ago', '4 must · 3 nice · 1 soft', 24, 'Open'],
+['QA Engineer', 'Remote', 'yesterday', '3 must · 2 nice', 11, 'Open'],
+['UI/UX Designer', 'Makati · Onsite', '3 days ago', '2 must · 3 nice · 2 soft', 0, 'Open'],
+['Laravel Developer', 'Remote', '2 weeks ago', '3 must · 1 nice', 17, 'Closed']
+];
+const jobs = raw.map(([title, loc, when, reqs, apps, status], i) => ({
+title, loc, when, reqs, apps, status, sbg: S[status][0], sfg: S[status][1],
+bg: this.state.sel === i ? '#F0FAF8' : '#fff',
+edit: () => this.setState({ sel: i, del: null }),
+del: () => this.setState({ del: i })
+}));
+const d = this.state.del;
+const cj = d === null ? { title: '', msg: '', cta: '' } : raw[d][4] > 0
+? { title: raw[d][0], msg: 'It has ' + raw[d][4] + ' applicants, so it will be archived: hidden from Jobs and the screening picker, but its shortlist and scores are kept.', cta: 'Archive job' }
+: { title: raw[d][0], msg: 'No applicants yet. The job and its requirements will be permanently deleted.', cta: 'Delete permanently' };
+const C = { Must: ['#E6F7F4', '#0B5A54'], Nice: ['#EEF2F7', '#334155'] };
+const base = [['React', 'Must'], ['Node.js', 'Must'], ['PostgreSQL', 'Must'], ['5+ yrs experience', 'Must'], ['AWS', 'Nice']];
+const setW = (i, x) => { const w = this.state.w.slice(); w[i] = Math.max(1, Math.min(5, w[i] + x)); this.setState({ w }); };
+const reqs = base.map(([label, kind], i) => ({ label, kind, w: this.state.w[i], bg: C[kind][0], fg: C[kind][1], inc: () => setW(i, 1), dec: () => setW(i, -1) }));
+return {
+jobs, reqs, cj, confirming: d !== null, cancel: () => this.setState({ del: null }),
+newJob: () => this.setState({ sel: -1, del: null }),
+editorTitle: this.state.sel === -1 ? 'New job' : 'Edit job',
+etitle: this.state.sel === -1 ? '' : raw[this.state.sel][0],
+ver: this.state.sel === -1 ? 1 : 3
+};
+}
+}
+</script>
+</body>
+</html>

@@ -1,27 +1,30 @@
 import { NextResponse } from "next/server";
-import OpenAI from "openai";
-import { parseHrCriteriaJson } from "@/lib/hrCriteria";
+import { llmErrorResponse } from "@/lib/api/llmErrors";
+import { resolveSelection } from "@/lib/llm/selection";
+import { invokeStructured } from "@/lib/llm/structured";
+import { hrCriteriaWire } from "@/lib/schemas/criteria";
+import { loadEffectiveEnv } from "@/lib/settings/settings";
 
 export const runtime = "nodejs";
 
 const MAX_JD_CHARS = 20_000;
+const MAX_TOKENS = 1200;
 
 function buildSystemPrompt(): string {
-  return `You are an expert HR recruiter. Convert the provided job description into an HR screening criteria JSON object.\n\nRespond with ONLY a valid JSON object (no markdown, no prose outside JSON).\n\nThe JSON must match this exact shape and key names:\n{\n  \"mustHaveSkills\": [\"string\"],\n  \"niceToHaveSkills\": [\"string\"],\n  \"softSkills\": [\"string\"],\n  \"personalityTraits\": [\"string\"],\n  \"achievements\": [\"string\"],\n  \"schools\": [\"string\"],\n  \"minAge\": null,\n  \"maxAge\": null,\n  \"minYearsExperience\": null,\n  \"maxGapMonthsAfterCompany\": null,\n  \"maxGapMonthsAfterGraduation\": null,\n  \"maxCompanies\": null,\n  \"notes\": \"string\"\n}\n\nRules:\n- Use arrays of strings for list fields; use [] if not specified.\n- Only set numeric fields when explicitly stated or strongly implied by the job description; otherwise use null.\n- Do not invent age requirements.\n- Keep list entries short and specific (e.g. \"React\", \"Node.js\", \"PostgreSQL\").\n- Put anything ambiguous or non-structurable into \"notes\".\n- Keep the output compatible with JSON.parse.`;
+  return `You are an expert HR recruiter. Convert the provided job description into an HR screening criteria object.
+
+Rules:
+- Use arrays of strings for list fields; use [] if not specified.
+- Only set numeric fields when explicitly stated or strongly implied by the job description; otherwise use null.
+- Compliance (RA 10911): never output or imply any requirement based on age, date of birth, sex/gender, civil status, religion, health or disability, pregnancy, family status, or nationality/ethnicity. If the job description contains one, ignore it and do not repeat it in "notes".
+- Keep list entries short and specific (e.g. "React", "Node.js", "PostgreSQL").
+- Put anything ambiguous or non-structurable into "notes".`;
 }
 
 export async function POST(request: Request) {
   try {
-    const key = process.env.OPENAI_API_KEY;
-    if (!key?.trim()) {
-      return NextResponse.json(
-        { error: "Resume analysis is not configured on the server." },
-        { status: 500 },
-      );
-    }
-
     const body = (await request.json().catch(() => null)) as
-      | { jobDescription?: unknown }
+      | { jobDescription?: unknown; provider?: unknown; model?: unknown }
       | null;
 
     const raw = body?.jobDescription;
@@ -32,31 +35,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const jd =
-      raw.length > MAX_JD_CHARS ? raw.slice(0, MAX_JD_CHARS) : raw;
+    const selection = resolveSelection(body ?? undefined, "extract", await loadEffectiveEnv());
+    const jd = raw.length > MAX_JD_CHARS ? raw.slice(0, MAX_JD_CHARS) : raw;
 
-    const openai = new OpenAI({ apiKey: key });
-    const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      max_tokens: 1200,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: buildSystemPrompt() },
-        { role: "user", content: `Job description:\n\n${jd}` },
-      ],
+    const { data } = await invokeStructured({
+      schema: hrCriteriaWire,
+      system: buildSystemPrompt(),
+      user: `Job description:\n\n${jd}`,
+      ctx: { operation: "criteria", selection, maxTokens: MAX_TOKENS },
     });
-
-    const content = completion.choices[0]?.message?.content;
-    if (!content) {
-      return NextResponse.json(
-        { error: "Empty response from model. Please try again." },
-        { status: 502 },
-      );
-    }
-
-    const criteria = parseHrCriteriaJson(content);
-    return NextResponse.json(criteria);
+    return NextResponse.json(data);
   } catch (err) {
+    const mapped = llmErrorResponse(
+      err,
+      "Resume analysis is not configured on the server.",
+    );
+    if (mapped) return mapped;
     console.error("[extract-criteria]", err);
     return NextResponse.json(
       { error: "Something went wrong while extracting criteria." },
@@ -64,4 +58,3 @@ export async function POST(request: Request) {
     );
   }
 }
-
