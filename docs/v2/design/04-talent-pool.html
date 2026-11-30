@@ -22,9 +22,9 @@ a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
 <div style="font-family:'Space Grotesk';font-weight:700;font-size:18px;color:#fff">ResumeIQ</div>
 </div>
 <div style="display:flex;flex-direction:column;gap:4px;font-size:14px">
-<a href="Main.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Jobs</a>
+<a href="Jobs.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Jobs</a>
 <a href="TalentPool.dc.html" style="padding:10px 12px;border-radius:8px;background:#16304D;color:#fff;font-weight:600">Talent pool</a>
-<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">New screening</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Screen resumes</a>
 <a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Settings</a>
 </div>
 </nav>
@@ -51,6 +51,24 @@ a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
 <select aria-label="Match against job" style="margin-left:6px;height:36px;border:1px solid #D5DCE5;border-radius:8px;font:inherit;font-size:13px;padding:0 8px;background:#fff"><option>Senior Full-Stack Developer</option><option>No job — free search</option></select></span>
 </div>
 
+<sc-if value="{{confirming}}" hint-placeholder-val="{{ false }}">
+<section role="alertdialog" aria-label="Delete record" style="background:#fff;border:2px solid #FDA4AF;border-radius:14px;padding:20px">
+<div style="font-weight:700;font-size:16px">Delete {{d.name}}?</div>
+<div style="font-size:14px;color:#334155;margin-top:6px">1 resume on file · {{d.apps}} · uploaded {{d.when}}</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px">
+<div style="border:1px solid #E3E8EF;border-radius:12px;padding:14px">
+<div style="font-weight:700;font-size:14px">Delete this resume only</div>
+<div style="font-size:13px;color:#5B6B7F;margin-top:4px;line-height:1.5">For a wrong CV upload. Removes the file, its chunks and its scores. The candidate record stays so you can upload the right file.</div>
+<button type="button" onClick="{{cancel}}" style="margin-top:12px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #9F1239;background:#fff;font:inherit;font-weight:600;font-size:13px;color:#9F1239">Delete resume</button></div>
+<div style="border:1px solid #FDA4AF;border-radius:12px;padding:14px;background:#FFF1F2">
+<div style="font-weight:700;font-size:14px">Delete candidate completely</div>
+<div style="font-size:13px;color:#5B6B7F;margin-top:4px;line-height:1.5">Removes the person, all resumes, applications, scores and interview questions. Billing history is kept without their details. Can't be undone.</div>
+<button type="button" onClick="{{cancel}}" style="margin-top:12px;min-height:40px;padding:0 14px;border-radius:10px;border:0;background:#9F1239;font:inherit;font-weight:600;font-size:13px;color:#fff">Delete candidate</button></div>
+</div>
+<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" onClick="{{cancel}}" style="min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:600;color:#0B1B2E">Cancel</button></div>
+</section>
+</sc-if>
+
 <section style="display:flex;flex-direction:column;gap:12px">
 <sc-for list="{{results}}" as="r" hint-placeholder-count="4">
 <article style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">
@@ -70,6 +88,7 @@ a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
 <div style="display:flex;flex-direction:column;gap:8px;flex:none">
 <button type="button" style="min-height:40px;padding:0 14px;border-radius:10px;border:0;background:#0B1B2E;color:#fff;font:inherit;font-weight:600;font-size:13px">Add to job &amp; screen</button>
 <a href="Candidate.dc.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #D5DCE5;font-weight:600;font-size:13px;color:#0B1B2E">Open profile</a>
+<button type="button" onClick="{{r.del}}" aria-label="Delete {{r.name}}" style="min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #FECDD3;background:#fff;font:inherit;font-weight:600;font-size:13px;color:#9F1239">Delete…</button>
 </div>
 </article>
 </sc-for>
@@ -78,9 +97,9 @@ a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
 </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1320}}'>
 class Component extends DCLogic {
-constructor(p) { super(p); this.state = { on: ['React', '3+ yrs'] }; }
+constructor(p) { super(p); this.state = { on: ['React', '3+ yrs'], del: 0 }; }
 renderVals() {
 const all = ['React', 'Node.js', '3+ yrs', 'Not rejected', 'Active in last 6 mo'];
 const filters = all.map((label) => {
@@ -93,8 +112,11 @@ const results = [
 ['87%', 'Candidate G', 'Frontend Lead', '5.5', 'Jan', ['React', 'TypeScript', 'GCash API'], '#project-2', '[Matched chunk about an e-wallet integration project]'],
 ['81%', 'Candidate E', 'Full-Stack Developer', '5.8', 'Aug', ['React', 'Laravel', 'PayMongo'], '#exp-2', '[Matched chunk about billing and invoicing module]'],
 ['74%', 'Candidate H', 'Software Engineer', '3.9', 'Oct', ['React', 'Node.js'], '#skills', '[Matched skills line — no payments evidence, keyword hit only]']
-].map(([match, name, title, yoe, when, skills, tag, snip]) => ({ match, name, title, yoe, when, skills, tag, snip }));
-return { filters, results, noop: (e) => e.preventDefault() };
+].map(([match, name, title, yoe, when, skills, tag, snip], i) => ({ match, name, title, yoe, when, skills, tag, snip, del: () => this.setState({ del: i }) }));
+const apps = ['applied to 2 jobs', 'applied to 1 job', 'applied to 1 job', 'no applications'];
+const di = this.state.del;
+const d = di === null ? { name: '', apps: '', when: '' } : { name: results[di].name, apps: apps[di], when: results[di].when };
+return { filters, results, d, confirming: di !== null, cancel: () => this.setState({ del: null }), noop: (e) => e.preventDefault() };
 }
 }
 </script>

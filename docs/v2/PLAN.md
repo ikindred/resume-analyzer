@@ -2,6 +2,7 @@
 
 > Feed this file to Claude Code one phase at a time. Each phase ends green: `npm run typecheck && npm run lint && npm test` pass, and the phase's acceptance criteria are met.
 > UI reference: `docs/v2/design/` (exported from the Claude Design canvas — see its README for tokens and screen → route mapping).
+> Process flow: `docs/v2/FLOW.md` (the three modules and what happens under the hood).
 
 ---
 
@@ -17,7 +18,11 @@ v2 goals:
 4. **Multi-provider.** OpenAI and Anthropic chat models behind one interface (LangChain), selectable per run.
 5. **Token billing visibility.** Every model call is logged to a usage ledger with cost; there is cost per run, per candidate and per month.
 6. **Grounded interview questions.** Generated from weak or low-confidence criteria plus the cited evidence.
-7. **UI rebuild.** An app shell with a sidebar and four screens matching the design canvas.
+7. **UI rebuild.** An app shell with a sidebar and five screens matching the design canvas.
+8. **Three separate modules, each doing one job** (see `FLOW.md`):
+   - **Jobs**: add, edit, delete (archive) jobs and their requirements. No resume uploads.
+   - **Screen resumes**: pick an existing open job, upload, scan. No job creation.
+   - **Talent pool**: search candidates, add to a job, and delete a candidate or a single wrong resume.
 
 Non-goals for v2: auth or multi-tenant orgs, LangGraph/agents, email outreach, ATS integrations, a Next.js major upgrade.
 
@@ -68,19 +73,20 @@ EVERY LLM / EMBEDDING CALL → llm_usage (tokens, cost_usd, latency, operation, 
 ```
 app/
   (app)/layout.tsx                 # app shell: sidebar nav
-  (app)/jobs/page.tsx              # jobs list
-  (app)/jobs/[id]/page.tsx         # Job shortlist (design: Main)
-  (app)/jobs/[id]/candidates/[appId]/page.tsx   # Candidate evidence
-  (app)/screenings/new/page.tsx    # New screening + model picker
-  (app)/talent-pool/page.tsx       # Talent pool search
+  (app)/jobs/page.tsx              # Jobs list + editor panel: add / edit / delete (design: 05-jobs)
+  (app)/jobs/[id]/page.tsx         # Job shortlist (design: 01)
+  (app)/jobs/[id]/candidates/[appId]/page.tsx   # Candidate evidence (design: 02)
+  (app)/screen/page.tsx            # Screen resumes: job picker + upload + model (design: 03)
+  (app)/talent-pool/page.tsx       # Talent pool search + delete dialog (design: 04)
   (app)/settings/page.tsx          # providers, models, pricing, retention
-  api/jobs/...  api/runs/...  api/candidates/...  api/talent-pool/search  api/usage/...
+  api/jobs  api/jobs/[id]  api/runs  api/runs/[id]  api/candidates/[id]  api/resumes/[id]
+  api/applications/[id]  api/talent-pool/search  api/usage
 lib/
   llm/        models.ts embeddings.ts structured.ts usageTracker.ts pricing.ts providers.ts
   rag/        chunker.ts embedResume.ts retrieve.ts
   screening/  extract.ts judge.ts summarize.ts questions.ts runScreening.ts
   scoring/    facts.ts rankScore.ts
-  records/    candidates.ts resumes.ts applications.ts
+  records/    jobs.ts candidates.ts resumes.ts applications.ts deletion.ts
   schemas/    zod schemas (extraction, judge, criteria, api bodies)
   queue/      boss.ts jobs.ts
   db.ts  extractResumeText.ts  transcribeScannedPdfVision.ts  candidateNameResolution.ts
@@ -94,6 +100,8 @@ tests/        *.test.ts
 ## 2. Data model
 
 Migrations are **additive**. Don't drop v1 tables until Phase 2's backfill is verified.
+
+> **Status:** Phases 0–6 are implemented (migrations 003–008 applied, numbering differs from the sketch below). The module split, requirements versioning and delete flows were added to this plan afterwards and are **built in §7 (v2.1) via migration 009**. Where §2 or Phase 2 describe those columns/tables inside 004/005, §7 is authoritative.
 
 ```sql
 -- 003_usage.sql
@@ -112,6 +120,7 @@ CREATE TABLE screening_runs (
   extract_model text NOT NULL,
   judge_model text NOT NULL,
   embedding_model text NOT NULL,
+  requirements_version int,                  -- snapshot of the job's version at run time
   status text NOT NULL DEFAULT 'queued',     -- queued | running | done | failed
   total int NOT NULL DEFAULT 0, completed int NOT NULL DEFAULT 0, failed int NOT NULL DEFAULT 0,
   error text,
@@ -164,8 +173,36 @@ CREATE TABLE applications (
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (candidate_id, job_description_id)
 );
-ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'open';
+ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'open'; -- open | closed | archived
 ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS location text;
+ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS requirements_version int NOT NULL DEFAULT 1;
+ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+-- Requirements live with the Jobs module (moved here from 005; embedding column added in 005)
+CREATE TABLE job_requirements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  job_description_id uuid NOT NULL REFERENCES job_descriptions(id) ON DELETE CASCADE,
+  version int NOT NULL,        -- = job_descriptions.requirements_version when written
+  ordinal int NOT NULL,
+  label text NOT NULL,
+  kind text NOT NULL,          -- must | nice | soft | achievement | school | yoe
+  weight real NOT NULL DEFAULT 1 CHECK (weight BETWEEN 1 AND 5),
+  min_value real               -- for kind = 'yoe' (judged in code, not by LLM)
+);
+CREATE INDEX ON job_requirements (job_description_id, version);
+
+ALTER TABLE applications ADD COLUMN requirements_version int;   -- version it was scored against; < job's = stale
+
+CREATE TABLE deletion_log (
+  id bigserial PRIMARY KEY,
+  entity text NOT NULL,        -- candidate | resume | job
+  entity_id uuid NOT NULL,
+  file_sha256 text,            -- for resumes; no names, emails or text
+  reason text,
+  counts jsonb,                -- { resumes, chunks, applications, scores }
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 
 -- 005_rag.sql
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -183,16 +220,7 @@ CREATE INDEX ON resume_chunks USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX ON resume_chunks USING gin (tsv);
 CREATE INDEX ON resume_chunks (resume_id);
 
-CREATE TABLE job_requirements (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  job_description_id uuid NOT NULL REFERENCES job_descriptions(id) ON DELETE CASCADE,
-  ordinal int NOT NULL,
-  label text NOT NULL,
-  kind text NOT NULL,          -- must | nice | soft | achievement | school | yoe
-  weight real NOT NULL DEFAULT 1 CHECK (weight BETWEEN 1 AND 5),
-  min_value real,              -- for kind = 'yoe' (judged in code, not by LLM)
-  embedding vector(1536)
-);
+ALTER TABLE job_requirements ADD COLUMN embedding vector(1536);
 CREATE TABLE criterion_scores (
   application_id uuid NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
   requirement_id uuid NOT NULL REFERENCES job_requirements(id) ON DELETE CASCADE,
@@ -231,6 +259,7 @@ DEFAULT_PROVIDER=anthropic
 DEFAULT_EXTRACT_MODEL=claude-haiku-5-5
 DEFAULT_JUDGE_MODEL=claude-sonnet-5-5
 SCREENING_CONCURRENCY=4
+RETENTION_MONTHS=12
 USD_TO_PHP=                     # display only; costs stored in USD
 LANGSMITH_TRACING=false
 LANGSMITH_API_KEY=
@@ -285,23 +314,38 @@ Small, safe changes to v1 before the restructure.
 
 **Acceptance:** the same resume analyzes with `provider=openai` and `provider=anthropic`; each call writes an `llm_usage` row with tokens and cost; there are no `@langchain/*` imports outside `lib/llm`; schema validation tests pass with mocked model output.
 
-### Phase 2 — Applicant records
+### Phase 2 — Applicant records, Jobs module API, delete flows
 
 - Migrations 003 + 004.
 - `lib/records/*`: `upsertCandidate` (dedupe by `email_hash`, falling back to normalized name + phone), `createResume` (dedupe by `file_sha256` — the same file is never re-extracted or re-embedded), `upsertApplication`.
 - Stop redacting contact info before persistence. Redact at the API response layer only (list endpoints return masked email/phone; the candidate detail page shows it in full).
 - Consent: the upload form has a required "Applicants agreed to data processing" checkbox → `consent_at`. `retain_until = now + RETENTION_MONTHS` (default 12). `npm run purge-expired` deletes expired candidates (cascade).
 - `PATCH /api/applications/:id` → status, recruiter_rating.
-- Backfill script: `saved_candidates` → candidates / resumes (raw_text unknown → `''`, flag `legacy`) / applications. Keep `saved_candidates` until it's verified.
+- Backfill script: `saved_candidates` → candidates / resumes (raw_text unknown → `''`, flag `legacy`) / applications. Keep `saved_candidates` until it's verified. Also backfill `job_requirements` v1 from each `job_descriptions.criteria` JSON.
+- Original files are **not** stored long-term: `run_files.content` is nulled once processed (RA 10173). "View resume" shows `resumes.raw_text`.
 
-**Acceptance:** uploading the same PDF twice creates one resume row; the same person applying to two jobs creates one candidate and two applications; expired records are purged by the script.
+**Jobs module (API only; UI in Phase 5).** Jobs never accept resume uploads.
+- `GET /api/jobs?status=open|closed|archived` → list with requirement counts and applicant counts.
+- `POST /api/jobs` → create job + requirements v1 (transaction).
+- `GET /api/jobs/:id` → job + current requirements.
+- `PATCH /api/jobs/:id` → title, JD, location, status. If the requirements array changed: bump `requirements_version`, write the new rows with the new version, keep old rows (old scores still point at them).
+- `DELETE /api/jobs/:id` → job has applications: set `status='archived'`, `archived_at=now()` (hidden from the Jobs list default tab and the screening picker; shortlist stays viewable). No applications: hard delete (cascades requirements). Both write `deletion_log`. Response says which happened.
+- `POST /api/jobs/:id/extract-requirements { jobDescription }` → LLM extraction, returns rows; doesn't save (the editor saves).
+
+**Delete flows (API only; UI in Phase 5).** Both run in one transaction via `lib/records/deletion.ts`.
+- `DELETE /api/candidates/:id` → remove the candidate and cascade resumes, resume_chunks, applications, criterion_scores, interview_questions. Before the delete: `UPDATE llm_usage SET application_id = NULL` for their applications (billing history stays, no link to the person). After commit: remove their stored files. Write `deletion_log` with counts and file hashes only.
+- `DELETE /api/resumes/:id` → for a wrong CV upload. Remove that resume, its chunks, and the applications/scores that used it; the candidate stays. If it was the candidate's last resume and they have no applications left, keep the candidate (the user can upload the right file) unless `?alsoCandidate=true`. Remove the stored file; write `deletion_log`.
+- `GET /api/candidates/:id/delete-preview` → `{ name, resumes, applications, jobs[] }` for the confirm dialog.
+- Deleting a resume that's shared by sha256 across candidates can't happen (sha256 is unique per resume row); document that a re-upload of a deleted file is treated as new.
+
+**Acceptance:** uploading the same PDF twice creates one resume row; the same person applying to two jobs creates one candidate and two applications; expired records are purged by the script; deleting a job with applicants archives it and without applicants removes it; deleting a candidate leaves zero rows referencing them and keeps their `llm_usage` rows with `application_id` NULL; deleting one resume leaves the candidate; every delete writes one `deletion_log` row with no personal data.
 
 ### Phase 3 — RAG ingest
 
 - Migration 005 (dimension from `EMBEDDING_DIM`; the migration fails loudly on a mismatch).
 - `lib/rag/chunker.ts`: build chunks from the **structured extraction** (not raw text splitting): one chunk per experience entry (title + company + dates + all bullets, including `jobResponsibilityBlocks` and `projectsInclude`), one per standalone project, one per skills section, one for education, one for certs + trainings, one for the summary. Chunks over ~1,200 tokens split by bullet groups and keep the header line. Add the raw-text fallback chunk only when the extraction is sparse.
 - `lib/rag/embedResume.ts`: chunk → `embedTexts` → insert `resume_chunks`; set `resumes.embedding_model`.
-- `job_requirements`: when a job is saved, explode the criteria into rows (`must`/`nice`/`soft`/`achievement`/`school` with weights; a YOE threshold becomes `kind='yoe'` with `min_value`). Embed the requirement labels.
+- `job_requirements` already exists (Phase 2). Now embed the labels: on job create/update, embed the rows of the new version; `scripts/reindex.ts` covers older versions.
 - `scripts/reindex.ts`: re-embed every chunk and requirement (for an embedding model change).
 
 **Acceptance:** an ingested resume produces 4–15 chunks with section metadata; re-running ingest on the same file is a no-op; chunker unit tests cover the v1 extraction fixtures.
@@ -340,7 +384,8 @@ export function computeRankScore(scores: { rating: number; weight: number; kind:
 ```
 
 - `lib/screening/summarize.ts`: one call per application → strengths/concerns that cite chunk tags. Narrative only.
-- Queue: `lib/queue/boss.ts` (pg-boss on the same `DATABASE_URL`), `scripts/worker.ts`. `POST /api/runs` creates a `screening_runs` row, ingests the uploads (Phase 2/3), enqueues `screen-application` jobs, and returns `runId`. The worker processes jobs with `p-limit`, updates the counters, and marks the run `done`/`failed`.
+- Queue: `lib/queue/boss.ts` (pg-boss on the same `DATABASE_URL`), `scripts/worker.ts`. `POST /api/runs { jobId, files[], provider, model, consent }` **requires an existing job with status `open`** (400 otherwise; screening never creates jobs). It records the job's current `requirements_version` on the run, creates a `screening_runs` row, ingests the uploads (Phase 2/3), enqueues `screen-application` jobs, and returns `runId`. Applications store the `requirements_version` they were scored against.
+- `POST /api/jobs/:id/rescore` → for stale applications (scored against an older version): enqueue judge-only jobs against the current requirements; reuse chunks, no re-extraction or re-embedding. The worker processes jobs with `p-limit`, updates the counters, and marks the run `done`/`failed`.
 - `GET /api/runs/:id` → status + progress; `GET /api/jobs/:id/shortlist` → ranked applications plus per-requirement must-have counts.
 - Retire `/api/rank` and `/api/analyze` behind the new endpoints (keep single analyze as a convenience that creates a one-candidate run).
 
@@ -366,12 +411,14 @@ fontFamily: { sans: ["Inter", "system-ui"], display: ["Space Grotesk", "Inter"] 
 - Shared components in `components/ui/`: `Button`, `Chip`, `StatTile`, `ScoreBar`, `RatingDots`, `StatusPill`, `EvidenceQuote`, `ProviderToggle`, `ModelCard`, `Card`. Every interactive element is a real `<button>`/`<a>`/`<input>` with a ≥ 44px target and text contrast ≥ 4.5:1.
 - **Job shortlist** (`/jobs/[id]`): stat tiles (screened, shortlisted, gated, run cost in ₱ from `/api/usage`), requirement chips with weights, ranked table (rank, name + title, score bar, must-haves met, YOE, source, status), tabs Passed gate / Gated, CSV export.
 - **Candidate evidence** (`/jobs/[id]/candidates/[appId]`): score ring, status pills, actions (status changes), 1–5 recruiter rating, a criterion list where clicking a row shows the cited chunks as `EvidenceQuote` with section tags, a computed-facts card, a summary card, and interview questions with Regenerate.
-- **New screening** (`/screenings/new`): job title + JD → "Extract requirements"; requirement rows (kind chip, weight stepper, add/remove); the RA 10911 notice; the upload dropzone; "also screen top 20 talent pool matches"; the DPA consent checkbox (required); provider toggle + model cards (from `PROVIDERS`), showing extract/judge/embedding models; a run summary card with an estimated judge-call count → `POST /api/runs` → redirect to the job page with a progress banner that polls `/api/runs/:id`.
+- **Jobs** (`/jobs`, design 05): tabs Open / Closed / Archived; table (job, requirement counts, applicants, status, Edit / Delete); an editor panel for add and edit (title, location, status, JD → "Extract requirements", requirement rows with kind chip + weight stepper + add/remove, RA 10911 notice, "Requirements vN" label); a delete confirm that says **Archive job** when it has applicants and **Delete permanently** when it doesn't. After editing requirements of a screened job, the job page shows a "Scores are stale — Re-score" banner.
+- **Screen resumes** (`/screen`, design 03): a job dropdown of open jobs only, with a "Manage jobs" link (no job fields on this screen); read-only requirement chips for the chosen job with "Edit in Jobs"; the upload dropzone; "also screen top 20 talent pool matches"; the DPA consent checkbox (required); provider toggle + model cards (from `PROVIDERS`), showing extract/judge/embedding models; a run summary card with an estimated judge-call count → `POST /api/runs` → redirect to the job page with a progress banner that polls `/api/runs/:id`.
+- **Talent pool delete** (design 04): each result has "Delete…" → a dialog from `delete-preview` with two choices: **Delete resume** (wrong CV, keeps the candidate) and **Delete candidate** (everything, can't be undone). After a delete, remove the row and show a toast.
 - **Settings**: default provider/models, a model pricing table (editable, adds a new `effective_from` row, never edits in place), retention months, the USD→PHP display rate.
 - Keep the dark mode toggle, re-themed with the ink palette.
 - Keep `lib/pdfReport.ts` working from the new data (criterion scores + evidence) as a "Download report" action on the candidate page.
 
-**Acceptance:** all four design screens are implemented and linked; works at 390px wide; Lighthouse accessibility ≥ 95 on each screen; no `any` in the new components.
+**Acceptance:** all five design screens are implemented and linked; the screening screen has no way to create a job; works at 390px wide; Lighthouse accessibility ≥ 95 on each screen; no `any` in the new components.
 
 ### Phase 6 — Talent pool, calibration, grounded questions
 
@@ -428,8 +475,10 @@ prices you've verified — leave TODO rows otherwise. Plan first, wait for "go".
 
 **Phase 2**
 ```
-Phase 2 of docs/v2/PLAN.md: applicant records (migration 004, lib/records, consent/retention,
-dedupe by email hash and file sha256, backfill from saved_candidates). Plan first, wait for "go".
+Phase 2 of docs/v2/PLAN.md: applicant records + the Jobs module API + delete flows (migration 004,
+lib/records, lib/storage, consent/retention, dedupe by email hash and file sha256, jobs CRUD with
+requirements versioning and archive-on-delete, DELETE candidate / resume with deletion_log, backfill
+from saved_candidates). Read docs/v2/FLOW.md too. Plan first, wait for "go".
 ```
 
 **Phase 3**
@@ -449,7 +498,7 @@ pg-boss worker + screening_runs progress, new runs/shortlist APIs. Plan first, w
 **Phase 5**
 ```
 Phase 5 of docs/v2/PLAN.md: UI v2. Match the design reference in docs/v2/design/ (read its README first)
-(Job shortlist, Candidate evidence, New screening, Talent pool + Settings). Port the tokens, build the
+(Jobs, Job shortlist, Candidate evidence, Screen resumes, Talent pool + Settings). Port the tokens, build the
 components/ui primitives first, then the pages. Mobile at 390px, a11y ≥ 95. Plan first, wait for "go".
 ```
 
@@ -464,3 +513,73 @@ calibration anchors behind a flag, grounded interview questions. Plan first, wai
 Phase 7 of docs/v2/PLAN.md: tracing + scripts/eval.ts with NDCG@10 / Spearman / cost / p95 latency.
 Plan first, wait for "go".
 ```
+
+
+---
+
+## 7. v2.1 — Module split, requirements versioning, delete flows (after Phase 6)
+
+Source of truth for behaviour: `docs/v2/FLOW.md`. UI: `docs/v2/design/05-jobs.html`, `03-new-screening.html` (now "Screen resumes"), `04-talent-pool.html`.
+
+### 7.1 Migration `009_jobs_and_deletes.sql` (additive)
+
+```sql
+ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS requirements_version int NOT NULL DEFAULT 1;
+ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+ALTER TABLE job_descriptions ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+-- status values: open | closed | archived  (add a CHECK if one doesn't exist)
+
+ALTER TABLE job_requirements ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS job_requirements_job_version_idx ON job_requirements (job_description_id, version);
+
+ALTER TABLE applications   ADD COLUMN IF NOT EXISTS requirements_version int;   -- NULL = legacy, treat as 1
+ALTER TABLE screening_runs ADD COLUMN IF NOT EXISTS requirements_version int;
+
+CREATE TABLE IF NOT EXISTS deletion_log (
+  id bigserial PRIMARY KEY,
+  entity text NOT NULL CHECK (entity IN ('candidate','resume','job')),
+  entity_id uuid NOT NULL,
+  action text NOT NULL CHECK (action IN ('deleted','archived')),
+  file_sha256 text,            -- resumes only; never names, emails or text
+  reason text,
+  counts jsonb,                -- { resumes, chunks, applications, scores, questions }
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+Backfill: existing `job_requirements` rows are version 1; existing applications get `requirements_version = 1`.
+
+### 7.2 Jobs module (API + UI)
+
+- `GET /api/jobs?status=open|closed|archived` → list with requirement counts and applicant counts.
+- `POST /api/jobs` → create job + requirements v1 (one transaction), embed labels.
+- `GET /api/jobs/:id` → job + current-version requirements.
+- `PATCH /api/jobs/:id` → title, JD, location, status. If requirements changed (labels, kinds, weights, add/remove): bump `requirements_version`, insert the new rows with the new version, embed them, **keep old rows** (old `criterion_scores` still reference them).
+- `DELETE /api/jobs/:id` → applications exist: `status='archived'`, `archived_at=now()`. None: hard delete. Both write `deletion_log`; response `{ action: 'archived' | 'deleted' }`.
+- `POST /api/jobs/:id/extract-requirements` → LLM extraction, returns rows, doesn't save.
+- `POST /api/jobs/:id/rescore` → applications with `requirements_version < job.requirements_version`: judge-only jobs against current requirements (reuse chunks, no extraction or embedding), update `requirements_version`.
+- Shortlist API returns `stale: true` per application and a `staleCount`.
+- UI `/jobs` per design 05: tabs Open / Closed / Archived, table with Edit / Delete, editor side panel (add + edit), confirm dialog that says **Archive job** or **Delete permanently** depending on applicants. Job page shows a "N scores are stale — Re-score" banner.
+
+### 7.3 Screen resumes = upload & scan only
+
+- Route `/screen` (redirect `/screenings/new` → `/screen`); nav label "Screen resumes".
+- `POST /api/runs` takes `jobId` (required). Remove `title` / `jobDescription` from its schema and form: **400 if jobId is missing, unknown, or not `open`**. The run stores the job's `requirements_version`; applications created by it store it too.
+- UI per design 03: open-job dropdown + "Manage jobs" link, read-only requirement chips + "Edit in Jobs", then upload / consent / model / run as before. No job fields anywhere on this screen.
+- Talent pool "Add to job & screen" also only offers open jobs.
+
+### 7.4 Delete flows (Talent pool + candidate page)
+
+All in `lib/records/deletion.ts`, each in **one transaction**:
+- `GET /api/candidates/:id/delete-preview` → `{ name, resumes: [{id, fileName, uploadedAt}], applications, jobs: [title] }`.
+- `DELETE /api/candidates/:id` → `UPDATE llm_usage SET application_id = NULL` for their applications → delete `run_files` rows pointing at their applications → `DELETE FROM candidates` (cascades resumes → chunks; applications → criterion_scores, interview_questions). Write `deletion_log` (entity candidate, counts, file hashes only).
+- `DELETE /api/resumes/:id` (wrong CV) → null `llm_usage.application_id` for applications using that resume → delete those applications (their scores and questions cascade) → delete the resume (chunks cascade). Candidate stays. Write `deletion_log` (entity resume, file_sha256).
+- Afterwards a re-upload of the same file is processed as new (its sha256 row is gone).
+- UI: Talent pool result "Delete…" → dialog (design 04) with **Delete resume** and **Delete candidate**; candidate evidence page gets the same "Delete…" in its actions. Toast + remove the row on success.
+- No original files are stored, so there's nothing on disk to remove.
+
+### 7.5 Tests and acceptance
+
+- Unit/integration tests (DB-backed where the repo already has that pattern): archive vs hard delete; candidate delete leaves zero rows referencing the candidate and keeps `llm_usage` rows with `application_id` NULL; resume delete keeps the candidate; `deletion_log` rows contain no name/email/text; `POST /api/runs` rejects missing/closed/archived jobs; editing requirements bumps the version and marks applications stale; rescore clears stale without new embedding rows in `llm_usage`.
+- The screening screen has no way to create a job; the Jobs screen has no upload.
+- `npm run typecheck && npm run lint && npm test` pass.

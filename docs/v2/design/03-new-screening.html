@@ -22,9 +22,9 @@ a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
 <div style="font-family:'Space Grotesk';font-weight:700;font-size:18px;color:#fff">ResumeIQ</div>
 </div>
 <div style="display:flex;flex-direction:column;gap:4px;font-size:14px">
-<a href="Main.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Jobs</a>
+<a href="Jobs.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Jobs</a>
 <a href="TalentPool.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Talent pool</a>
-<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;background:#16304D;color:#fff;font-weight:600">New screening</a>
+<a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;background:#16304D;color:#fff;font-weight:600">Screen resumes</a>
 <a href="NewScreening.dc.html" style="padding:10px 12px;border-radius:8px;color:#C9D4E3">Settings</a>
 </div>
 </nav>
@@ -33,34 +33,27 @@ a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
 
 <div style="flex:3 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px">
 <div>
-<h1 style="margin:0;font-family:'Space Grotesk';font-size:28px;font-weight:700">New screening</h1>
-<div style="font-size:14px;color:#5B6B7F;margin-top:4px">Job, requirements, resumes, model. Then run.</div>
+<h1 style="margin:0;font-family:'Space Grotesk';font-size:28px;font-weight:700">Screen resumes</h1>
+<div style="font-size:14px;color:#5B6B7F;margin-top:4px">Pick a job, upload resumes, choose a model, run. Jobs are managed in Jobs.</div>
 </div>
 
 <section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:20px">
 <h2 style="margin:0 0 14px;font-size:15px;font-weight:700"><span style="color:#0F766E">1</span> · Job</h2>
-<label for="jt" style="display:block;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Job title</label>
-<input id="jt" value="Senior Full-Stack Developer" style="box-sizing:border-box;width:100%;height:44px;margin-top:6px;padding:0 12px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px">
-<label for="jd" style="display:block;margin-top:14px;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Job description</label>
-<textarea id="jd" rows="4" placeholder="Paste the job description" style="box-sizing:border-box;width:100%;margin-top:6px;padding:10px 12px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px;resize:vertical"></textarea>
-<div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" style="min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #0F766E;background:#fff;color:#0F766E;font:inherit;font-weight:600;font-size:14px">Extract requirements</button></div>
+<label for="job" style="display:block;font-size:12px;font-weight:600;color:#5B6B7F;text-transform:uppercase;letter-spacing:.05em">Screen against</label>
+<select id="job" style="box-sizing:border-box;width:100%;height:44px;margin-top:6px;padding:0 10px;border:1px solid #D5DCE5;border-radius:10px;font:inherit;font-size:14px;background:#fff"><option>Senior Full-Stack Developer · Open</option><option>QA Engineer · Open</option><option>UI/UX Designer · Open</option></select>
+<div style="font-size:13px;color:#5B6B7F;margin-top:8px">Only open jobs are listed. Need a new job or different weights? <a href="Jobs.dc.html" style="font-weight:600">Manage jobs</a></div>
 </section>
 
-<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;overflow:hidden">
-<div style="padding:16px 20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
-<h2 style="margin:0;font-size:15px;font-weight:700"><span style="color:#0F766E">2</span> · Requirements</h2>
-<button type="button" style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-size:13px;font-weight:600;color:#0B1B2E">+ Add requirement</button></div>
-<sc-for list="{{reqs}}" as="r" hint-placeholder-count="6">
-<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid #EEF1F5">
-<span style="flex:1 1 200px;font-size:14px;font-weight:600">{{r.label}}</span>
-<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:{{r.bg}};color:{{r.fg}}">{{r.kind}}</span>
-<span style="display:flex;align-items:center;gap:6px;font-size:13px;color:#5B6B7F">Weight
-<button type="button" onClick="{{r.dec}}" aria-label="Lower weight" style="width:30px;height:30px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:700">−</button>
-<b style="width:16px;text-align:center;color:#0B1B2E">{{r.w}}</b>
-<button type="button" onClick="{{r.inc}}" aria-label="Raise weight" style="width:30px;height:30px;border-radius:8px;border:1px solid #D5DCE5;background:#fff;font:inherit;font-weight:700">+</button></span>
-</div>
+<section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:20px">
+<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+<h2 style="margin:0;font-size:15px;font-weight:700"><span style="color:#0F766E">2</span> · Requirements this run uses</h2>
+<a href="Jobs.dc.html" style="font-size:13px;font-weight:600">Edit in Jobs</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+<sc-for list="{{reqs}}" as="r" hint-placeholder-count="8">
+<span style="padding:6px 12px;border-radius:999px;font-size:13px;font-weight:500;background:{{r.bg}};color:{{r.fg}}">{{r.kind}} · {{r.label}} <b>×{{r.w}}</b></span>
 </sc-for>
-<div style="padding:12px 20px;background:#FFFBEB;border-top:1px solid #FDE68A;font-size:13px;color:#78350F">Age can't be a criterion (RA 10911), and the extractor drops sex, civil status and other protected traits. Must-haves rated 2 or lower gate the candidate.</div>
+</div>
+<div style="font-size:12px;color:#5B6B7F;margin-top:10px">Read-only here, snapshot of requirements v3. Must-haves rated 2 or lower gate the candidate.</div>
 </section>
 
 <section style="background:#fff;border:1px solid #E3E8EF;border-radius:14px;padding:20px">
@@ -110,7 +103,7 @@ a{color:#0F766E;text-decoration:none}a:hover{color:#0B5A54}
 </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
 class Component extends DCLogic {
 constructor(p) { super(p); this.state = { provider: 'anthropic', model: 0, w: [3, 3, 2, 2, 1, 1, 1, 1] }; }
 renderVals() {
