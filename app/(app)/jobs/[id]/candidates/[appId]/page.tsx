@@ -157,7 +157,7 @@ export default async function CandidatePage({ params }: CandidatePageProps) {
         <Card className="min-w-0 flex-[3_1_520px] overflow-hidden">
           <div className="flex flex-wrap justify-between gap-3 border-b border-line px-5 py-4">
             <h2 className="m-0 text-[15px] font-bold text-fg">Criterion scores</h2>
-            <span className="text-xs text-muted">Pick a criterion to see the resume text it cites</span>
+            <span className="text-xs text-muted">Tap a criterion to expand the resume text it cites</span>
           </div>
           <CriterionList views={views} totalYears={item.facts.totalYears} />
         </Card>
