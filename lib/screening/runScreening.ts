@@ -29,6 +29,7 @@ import {
 import { evaluateFactsGates, type FactsGateResult } from "@/lib/scoring/factsGates";
 import type { ResumeFacts } from "@/lib/scoring/facts";
 import { computeRankScore } from "@/lib/scoring/rankScore";
+import type { AiFit } from "@/lib/scoring/recommendation";
 import { extractResumeBody } from "@/lib/screening/analyzeResumeText";
 import { fetchAnchors, isCalibrationOn, type CalibrationAnchor } from "@/lib/screening/calibration";
 import { judgeRequirement, judgeYoe, type Judgement } from "@/lib/screening/judge";
@@ -60,6 +61,8 @@ export interface ScreeningSummary {
   version: 2;
   strengths: string[];
   concerns: string[];
+  /** The model's overall fit read; only ever holds a candidate back in the report. Null when unknown. */
+  fit: AiFit | null;
   gates: FactsGateResult;
 }
 
@@ -71,6 +74,7 @@ export function buildScreeningSummary(
     version: 2,
     strengths: narrative?.strengths ?? [],
     concerns: narrative?.concerns ?? [],
+    fit: narrative?.fit ?? null,
     gates,
   };
 }

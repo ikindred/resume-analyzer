@@ -79,8 +79,12 @@ describe("shortlist rows", () => {
     mustHaveAvg: 4,
     mustMet: 1,
     mustTotal: 1,
+    reportRank: 2,
+    recommendation: "for_interview" as const,
+    recommendationReason: "Meets the must-haves",
+    lacking: { must: [], nice: [], facts: [] },
     summary: { secret: true },
-  } as ShortlistItem;
+  } as unknown as ShortlistItem;
 
   it("keeps only what the table needs (no contact, summary or dates)", () => {
     const row = toShortlistRow(item);

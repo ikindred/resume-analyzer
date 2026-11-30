@@ -14,6 +14,9 @@ export type ShortlistRow = Pick<
   | "gated"
   | "mustMet"
   | "mustTotal"
+  | "recommendation"
+  | "recommendationReason"
+  | "lacking"
   | "stale"
   | "totalYears"
   | "source"
@@ -22,7 +25,8 @@ export type ShortlistRow = Pick<
 
 export function toShortlistRow(item: ShortlistItem): ShortlistRow {
   return {
-    rank: item.rank,
+    // The report's position (recommendation first), not the gate-first pipeline rank.
+    rank: item.reportRank,
     applicationId: item.applicationId,
     fullName: item.fullName,
     fileName: item.fileName,
@@ -30,6 +34,9 @@ export function toShortlistRow(item: ShortlistItem): ShortlistRow {
     gated: item.gated,
     mustMet: item.mustMet,
     mustTotal: item.mustTotal,
+    recommendation: item.recommendation,
+    recommendationReason: item.recommendationReason,
+    lacking: item.lacking,
     stale: item.stale,
     totalYears: item.totalYears,
     source: item.source,

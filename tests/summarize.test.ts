@@ -23,7 +23,7 @@ beforeEach(() => {
 describe("summarizeApplication", () => {
   it("makes one summary call with the cited tags in the prompt and returns trimmed bullets", async () => {
     invokeStructured.mockResolvedValue({
-      data: { strengths: ["  Strong React [exp-1]  ", ""], concerns: ["No Kubernetes"] },
+      data: { strengths: ["  Strong React [exp-1]  ", ""], concerns: ["No Kubernetes"], fit: " Moderate " },
       usage: null,
     });
 
@@ -36,7 +36,7 @@ describe("summarizeApplication", () => {
       applicationId: "app-1",
     });
 
-    expect(out).toEqual({ strengths: ["Strong React [exp-1]"], concerns: ["No Kubernetes"] });
+    expect(out).toEqual({ strengths: ["Strong React [exp-1]"], concerns: ["No Kubernetes"], fit: "moderate" });
     const call = invokeStructured.mock.calls[0][0] as { user: string; ctx: Record<string, unknown> };
     expect(call.ctx).toMatchObject({ operation: "summary", selection, runId: "run-1", applicationId: "app-1" });
     expect(call.user).toContain("exp-1, skills");
@@ -52,10 +52,24 @@ describe("summarizeApplication", () => {
 
   it("caps each list at 5 bullets", async () => {
     const many = Array.from({ length: 9 }, (_, i) => `s${i}`);
-    invokeStructured.mockResolvedValue({ data: { strengths: many, concerns: many }, usage: null });
+    invokeStructured.mockResolvedValue({ data: { strengths: many, concerns: many, fit: "strong" }, usage: null });
     const out = await summarizeApplication({ criteria, gated: false, gateReasons: [], selection });
     expect(out?.strengths).toHaveLength(5);
     expect(out?.concerns).toHaveLength(5);
+  });
+
+  it("keeps the narrative and drops the fit when the model returns anything but strong, moderate or weak", async () => {
+    for (const fit of ["great", "", "STRONG fit"]) {
+      invokeStructured.mockResolvedValue({ data: { strengths: ["s"], concerns: [], fit }, usage: null });
+      const out = await summarizeApplication({ criteria, gated: false, gateReasons: [], selection });
+      expect(out).toEqual({ strengths: ["s"], concerns: [], fit: null });
+    }
+  });
+
+  it("does not fail the summary when the model leaves the fit out", async () => {
+    invokeStructured.mockResolvedValue({ data: { strengths: ["s"], concerns: [] }, usage: null });
+    const out = await summarizeApplication({ criteria, gated: false, gateReasons: [], selection });
+    expect(out).toEqual({ strengths: ["s"], concerns: [], fit: null });
   });
 });
 

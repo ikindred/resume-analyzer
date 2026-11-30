@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { CandidateActions } from "@/components/candidate/CandidateActions";
 import { CriterionList } from "@/components/candidate/CriterionList";
 import { InterviewQuestionsCard } from "@/components/candidate/InterviewQuestionsCard";
+import { RecommendationBadge } from "@/components/jobs/ScreeningReport";
+import { RECOMMENDATION_LABEL } from "@/lib/scoring/recommendation";
 import { Card, Chip, Notice, ScoreRing, StatusPill } from "@/components/ui";
 import { getPool } from "@/lib/db";
 import { formatMonths, formatYears } from "@/lib/format";
@@ -74,7 +76,7 @@ export default async function CandidatePage({ params }: CandidatePageProps) {
   const contactLine = [contact.email, contact.phone, contact.location].filter(Boolean).join(" · ");
   const subtitle = [
     item.latestTitle,
-    item.gated ? "Gated: missed a must-have" : `Rank #${item.rank} of ${detail.passedCount} passed`,
+    `Rank #${item.reportRank} of ${detail.screenedCount}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -103,6 +105,7 @@ export default async function CandidatePage({ params }: CandidatePageProps) {
                   </Chip>
                 )
               ) : null}
+              <RecommendationBadge tier={item.recommendation} />
               <StatusPill status={item.status} />
               {detail.otherApplications > 0 ? (
                 <Chip tone="neutral" className="px-2.5 py-1 text-xs font-semibold">
@@ -123,6 +126,18 @@ export default async function CandidatePage({ params }: CandidatePageProps) {
           criteria={criteria}
         />
       </Card>
+
+      <Notice tone={item.recommendation === "not_for_interview" ? "danger" : item.recommendation === "highly_recommended" ? "ok" : "info"}>
+        <p className="m-0 font-semibold">
+          {RECOMMENDATION_LABEL[item.recommendation]}: {item.recommendationReason}
+        </p>
+        {item.lacking.must.length + item.lacking.facts.length > 0 ? (
+          <p className="m-0 mt-1">Lacking: {[...item.lacking.must, ...item.lacking.facts].join(", ")}.</p>
+        ) : null}
+        {item.lacking.nice.length > 0 ? (
+          <p className="m-0 mt-1">Nice-to-have lacking: {item.lacking.nice.join(", ")}.</p>
+        ) : null}
+      </Notice>
 
       {item.stale ? (
         <Notice tone="gate" role="status">

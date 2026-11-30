@@ -14,10 +14,15 @@ export const judgeWire = z.object({
 
 export type JudgeWire = z.infer<typeof judgeWire>;
 
-/** Narrative only: never enters the ranking math. */
+/**
+ * Narrative plus the model's overall read of the fit ("strong" | "moderate" | "weak"). Never enters
+ * the ranking math: it can only hold a candidate back in the report (`lib/scoring/recommendation.ts`).
+ * A plain string because JSON-schema enums are not portable across providers; it is validated after.
+ */
 export const summaryWire = z.object({
   strengths: z.array(z.string()),
   concerns: z.array(z.string()),
+  fit: z.string(),
 });
 
 export type SummaryWire = z.infer<typeof summaryWire>;

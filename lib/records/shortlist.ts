@@ -5,6 +5,14 @@
 import type { Queryable } from "@/lib/records/db";
 import { maskEmail, maskPhone } from "@/lib/records/mask";
 import { compareRanked, mustHaveAverage } from "@/lib/scoring/rankScore";
+import {
+  compareReport,
+  recommend,
+  type AiFit,
+  type Lacking,
+  type Recommendation,
+} from "@/lib/scoring/recommendation";
+import { readFit, readGates } from "@/lib/screening/summaryView";
 
 /** A requirement rated at least this is "met" (a must-have rated <= 2 gates the candidate). */
 export const MUST_MET_RATING = 3;
@@ -77,6 +85,16 @@ export interface ShortlistItem {
   /** Scored on a requirements version older than the job's: Re-score refreshes it. */
   stale: boolean;
   requirementsVersion: number;
+  /** Position in the report: best recommendation first, then score (`compareReport`). */
+  reportRank: number;
+  /** Highly recommended / for interview / not for interview (`lib/scoring/recommendation.ts`). */
+  recommendation: Recommendation;
+  /** One line explaining the recommendation. */
+  recommendationReason: string;
+  /** Requirements rated 2 or lower, and failed facts gates: what the candidate is lacking. */
+  lacking: Lacking;
+  /** The model's overall fit read (stored with the summary); null for older screenings. */
+  aiFit: AiFit | null;
   /** Narrative + gates written by the pipeline (or a v1 summary for legacy rows). */
   summary: unknown;
   /** Only with `detail`. */
@@ -259,12 +277,22 @@ export async function getShortlist(
       metCount.set(c.requirementId, (metCount.get(c.requirementId) ?? 0) + 1);
       if (requirementById.get(c.requirementId)?.kind === "must") mustMet += 1;
     });
+    const recommendation = recommend({
+      score: app.rank_score,
+      criteria: criteria.flatMap((c) => {
+        const requirement = requirementById.get(c.requirementId);
+        return requirement ? [{ label: requirement.label, kind: requirement.kind, rating: c.rating }] : [];
+      }),
+      factsFailed: readGates(app.summary).failed,
+      aiFit: readFit(app.summary),
+    });
     return {
       app,
       criteria,
       mustMet,
       mustHaveAvg: mustHaveAverage(scored),
       facts: readFacts(app.facts),
+      recommendation,
     };
   });
 
@@ -273,6 +301,19 @@ export async function getShortlist(
       { id: a.app.id, gated: a.app.gated, score: a.app.rank_score, mustHaveAvg: a.mustHaveAvg, createdAt: a.app.created_at },
       { id: b.app.id, gated: b.app.gated, score: b.app.rank_score, mustHaveAvg: b.mustHaveAvg, createdAt: b.app.created_at },
     ),
+  );
+
+  // The report orders by recommendation first; `rank` (gate first) stays for the pipeline views.
+  const reportRankById = new Map(
+    unranked
+      .slice()
+      .sort((a, b) =>
+        compareReport(
+          { id: a.app.id, tier: a.recommendation.tier, score: a.app.rank_score, mustHaveAvg: a.mustHaveAvg, createdAt: a.app.created_at },
+          { id: b.app.id, tier: b.recommendation.tier, score: b.app.rank_score, mustHaveAvg: b.mustHaveAvg, createdAt: b.app.created_at },
+        ),
+      )
+      .map((entry, index) => [entry.app.id, index + 1] as const),
   );
 
   const items: ShortlistItem[] = ranked.map((entry, index) => {
@@ -301,6 +342,11 @@ export async function getShortlist(
         mustTotal: mustTotalByVersion.get(appVersion) ?? 0,
         stale: appVersion < currentVersion,
         requirementsVersion: appVersion,
+        reportRank: reportRankById.get(app.id) ?? index + 1,
+        recommendation: entry.recommendation.tier,
+        recommendationReason: entry.recommendation.reason,
+        lacking: entry.recommendation.lacking,
+        aiFit: readFit(app.summary),
         summary: app.summary,
         ...(options.detail || options.detailFor === app.id
           ? { criteria: entry.criteria, body: app.extracted ?? {} }

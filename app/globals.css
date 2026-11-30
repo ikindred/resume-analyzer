@@ -59,6 +59,35 @@
   --danger-text: 253 164 175;
 }
 
+/* Printing the report: always the light palette, even when the screen is in dark mode. */
+@media print {
+  :root,
+  .dark {
+    --ground: 255 255 255;
+    --surface: 255 255 255;
+    --fg: 11 27 46;
+    --body: 51 65 85;
+    --muted: 91 107 127;
+    --line: 227 232 239;
+    --line-strong: 213 220 229;
+    --divider: 238 241 245;
+    --subtle: 238 242 247;
+    --primary: 11 27 46;
+    --on-primary: 255 255 255;
+    --accent-text: 15 118 110;
+    --accent-soft: 230 247 244;
+    --accent-deep: 11 90 84;
+    --gate-soft: 254 243 226;
+    --gate-text: 146 64 14;
+    --ok-soft: 220 252 231;
+    --ok-text: 22 101 52;
+    --info-soft: 219 234 254;
+    --info-text: 30 64 175;
+    --danger-soft: 255 228 230;
+    --danger-text: 159 18 57;
+  }
+}
+
 body {
   color: rgb(var(--fg));
   background: rgb(var(--ground));
