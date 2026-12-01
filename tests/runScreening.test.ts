@@ -209,6 +209,44 @@ describe("screenRunFile", () => {
     );
   });
 
+  it("judges many requirements in batches of 8, not one model call each", async () => {
+    requirements = Array.from({ length: 20 }, (_, i) => ({
+      id: `r-${i}`,
+      label: `Skill ${i}`,
+      kind: "must",
+      weight: 3,
+      min_value: null,
+      version: 3,
+    }));
+    retrieve.mockImplementation(async () => chunks);
+    invoke.mockImplementation((async (req: { user: string; ctx: { operation: string } }) => {
+      if (req.ctx.operation === "summary") {
+        return { data: { strengths: [], concerns: [], fit: "moderate" }, usage: null };
+      }
+      const count = (req.user.match(/^Requirement \d+ \(/gm) ?? []).length;
+      return {
+        data: {
+          judgements: Array.from({ length: count }, (_, i) => ({
+            requirement: i + 1,
+            rating: 4,
+            confidence: 0.8,
+            chunkIds: [11],
+            rationale: "ok",
+          })),
+        },
+        usage: null,
+      };
+    }) as never);
+    const { pool } = fakePool(handler);
+
+    expect(await screenRunFile(pool, FILE)).toEqual({ status: "done", applicationId: "app-1" });
+
+    const judgeCalls = invoke.mock.calls.filter((c) => (c[0] as { ctx: { operation: string } }).ctx.operation === "judge");
+    expect(judgeCalls).toHaveLength(3); // 8 + 8 + 4
+    expect(replaceScores.mock.calls[0][2]).toHaveLength(20);
+    expect(replaceScores.mock.calls[0][2].every((s) => s.rating === 4)).toBe(true);
+  });
+
   it("gates a candidate whose must-have is rated 2 or lower", async () => {
     invoke.mockImplementation((async (req: { ctx: { operation: string } }) =>
       req.ctx.operation === "judge"

@@ -15,6 +15,24 @@ export const judgeWire = z.object({
 export type JudgeWire = z.infer<typeof judgeWire>;
 
 /**
+ * Several requirements judged in one call: one entry per requirement, matched by its 1-based number
+ * in the prompt. Each entry is the same shape as a single judgement.
+ */
+export const judgeBatchWire = z.object({
+  judgements: z.array(
+    z.object({
+      requirement: z.number(),
+      rating: z.number(),
+      confidence: z.number(),
+      chunkIds: z.array(z.number()),
+      rationale: z.string(),
+    }),
+  ),
+});
+
+export type JudgeBatchWire = z.infer<typeof judgeBatchWire>;
+
+/**
  * Narrative plus the model's overall read of the fit ("strong" | "moderate" | "weak"). Never enters
  * the ranking math: it can only hold a candidate back in the report (`lib/scoring/recommendation.ts`).
  * A plain string because JSON-schema enums are not portable across providers; it is validated after.

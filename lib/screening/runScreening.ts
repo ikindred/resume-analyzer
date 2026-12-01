@@ -14,7 +14,7 @@ import { isProviderId, type ModelSelection, type ProviderId } from "@/lib/llm/pr
 import { screenJobSchema } from "@/lib/queue/jobs";
 import { embedJobRequirements } from "@/lib/rag/jobRequirements";
 import { embedResume } from "@/lib/rag/embedResume";
-import { retrieveEvidence } from "@/lib/rag/retrieve";
+import { retrieveEvidence, type RetrievedChunk } from "@/lib/rag/retrieve";
 import { ensureApplication, upsertApplication } from "@/lib/records/applications";
 import { replaceCriterionScores, type CriterionScoreRow } from "@/lib/records/criterionScores";
 import { withTransaction } from "@/lib/records/db";
@@ -32,7 +32,14 @@ import { computeRankScore } from "@/lib/scoring/rankScore";
 import type { AiFit } from "@/lib/scoring/recommendation";
 import { extractResumeBody } from "@/lib/screening/analyzeResumeText";
 import { fetchAnchors, isCalibrationOn, type CalibrationAnchor } from "@/lib/screening/calibration";
-import { judgeRequirement, judgeYoe, type Judgement } from "@/lib/screening/judge";
+import {
+  JUDGE_BATCH_SIZE,
+  judgeRequirement,
+  judgeRequirements,
+  judgeYoe,
+  NO_EVIDENCE,
+  type Judgement,
+} from "@/lib/screening/judge";
 import { summarizeApplication, type ApplicationNarrative } from "@/lib/screening/summarize";
 import { applyVisionName } from "@/lib/screening/visionName";
 
@@ -142,32 +149,96 @@ async function loadAnchors(ctx: JudgeContext, requirement: Requirement): Promise
   }
 }
 
-function judgeOne(ctx: JudgeContext, requirement: Requirement): Promise<Judged> {
-  return limitModelCalls(async () => {
-    if (requirement.kind === "yoe") {
-      const years = typeof ctx.facts?.totalYears === "number" ? ctx.facts.totalYears : null;
-      return { requirement, judgement: judgeYoe(years, requirement.minValue), tags: [] };
+/** Evidence lookups are cheap SQL; this only keeps one file from flooding the connection pool. */
+const RETRIEVAL_CONCURRENCY = 8;
+
+const tagsOf = (judgement: Judgement, chunks: ReadonlyArray<RetrievedChunk>): string[] => {
+  const tagById = new Map(chunks.map((c) => [c.id, c.tag] as const));
+  return judgement.evidenceChunkIds.flatMap((id) => {
+    const tag = tagById.get(id);
+    return tag ? [tag] : [];
+  });
+};
+
+interface Gathered {
+  requirement: Requirement;
+  /** Null for `yoe`: judged in code, nothing to retrieve. */
+  chunks: RetrievedChunk[] | null;
+}
+
+/**
+ * Rates every requirement of one resume. Evidence is retrieved for all of them first, then the
+ * rated-by-model ones go to the model in batches (`JUDGE_BATCH_SIZE` per call) instead of one call
+ * each, which is what made a resume take ~10 s. Calibration anchors are per requirement, so with
+ * `CALIBRATION=on` each requirement is still judged on its own.
+ */
+async function judgeAll(ctx: JudgeContext, requirements: ReadonlyArray<Requirement>): Promise<Judged[]> {
+  const retrieve = pLimit(RETRIEVAL_CONCURRENCY);
+  const gathered: Gathered[] = await Promise.all(
+    requirements.map((requirement) =>
+      retrieve(async () => ({
+        requirement,
+        chunks:
+          requirement.kind === "yoe"
+            ? null
+            : await retrieveEvidence(ctx.pool, {
+                resumeId: ctx.resumeId,
+                requirementId: requirement.id,
+                label: requirement.label,
+              }),
+      })),
+    ),
+  );
+
+  const years = typeof ctx.facts?.totalYears === "number" ? ctx.facts.totalYears : null;
+  const base = { selection: ctx.selection, runId: ctx.runId, applicationId: ctx.applicationId };
+  const byRequirement = new Map<string, Judged>();
+
+  gathered.forEach(({ requirement, chunks }) => {
+    if (chunks === null) {
+      byRequirement.set(requirement.id, { requirement, judgement: judgeYoe(years, requirement.minValue), tags: [] });
+    } else if (chunks.length === 0) {
+      byRequirement.set(requirement.id, { requirement, judgement: NO_EVIDENCE, tags: [] });
     }
-    const chunks = await retrieveEvidence(ctx.pool, {
-      resumeId: ctx.resumeId,
-      requirementId: requirement.id,
-      label: requirement.label,
-    });
-    const anchors = isCalibrationOn() && chunks.length > 0 ? await loadAnchors(ctx, requirement) : [];
-    const judgement = await judgeRequirement({
-      requirement: { ...requirement },
-      chunks,
-      selection: ctx.selection,
-      runId: ctx.runId,
-      applicationId: ctx.applicationId,
-      anchors,
-    });
-    const tagById = new Map(chunks.map((c) => [c.id, c.tag] as const));
-    const tags = judgement.evidenceChunkIds.flatMap((id) => {
-      const tag = tagById.get(id);
-      return tag ? [tag] : [];
-    });
-    return { requirement, judgement, tags };
+  });
+
+  const withEvidence = gathered.flatMap(({ requirement, chunks }) =>
+    chunks && chunks.length > 0 ? [{ requirement, chunks }] : [],
+  );
+
+  if (isCalibrationOn()) {
+    await Promise.all(
+      withEvidence.map(({ requirement, chunks }) =>
+        limitModelCalls(async () => {
+          const anchors = await loadAnchors(ctx, requirement);
+          const judgement = await judgeRequirement({ requirement: { ...requirement }, chunks, anchors, ...base });
+          byRequirement.set(requirement.id, { requirement, judgement, tags: tagsOf(judgement, chunks) });
+        }),
+      ),
+    );
+  } else {
+    const batches: Array<typeof withEvidence> = [];
+    for (let i = 0; i < withEvidence.length; i += JUDGE_BATCH_SIZE) {
+      batches.push(withEvidence.slice(i, i + JUDGE_BATCH_SIZE));
+    }
+    await Promise.all(
+      batches.map((batch) =>
+        limitModelCalls(async () => {
+          const judgements = await judgeRequirements({
+            items: batch.map(({ requirement, chunks }) => ({ requirement: { ...requirement }, chunks })),
+            ...base,
+          });
+          batch.forEach(({ requirement, chunks }, index) => {
+            byRequirement.set(requirement.id, { requirement, judgement: judgements[index], tags: tagsOf(judgements[index], chunks) });
+          });
+        }),
+      ),
+    );
+  }
+
+  return requirements.flatMap((requirement) => {
+    const entry = byRequirement.get(requirement.id);
+    return entry ? [entry] : [];
   });
 }
 
@@ -284,7 +355,7 @@ export async function screenRunFile(pool: Pool, runFileId: string): Promise<Scre
     runId: job.runId,
     applicationId: application.id,
   };
-  const judged = await Promise.all(requirements.map((r) => judgeOne(ctx, r)));
+  const judged = await judgeAll(ctx, requirements);
 
   const gates = evaluateFactsGates(facts, criteria);
   const rank = computeRankScore(
