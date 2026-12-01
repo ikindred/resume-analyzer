@@ -121,7 +121,8 @@ describe("getShortlist", () => {
     const { db, calls } = fakeDb(handler);
     await getShortlist(db, JOB, { runId: RUN });
     const query = calls.find((c) => c.text.includes("FROM applications a"))!;
-    expect(query.text).toContain("a.run_id = $2");
+    expect(query.text).toContain("FROM run_files");
+    expect(query.text).toContain("run_id = $2");
     expect(query.text).toContain("a.rank_score IS NOT NULL");
     expect(query.values).toEqual([JOB, RUN]);
   });

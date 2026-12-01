@@ -13,7 +13,9 @@ import { keywordQuery, rrfScores } from "@/lib/rag/retrieve";
 import { toVectorLiteral } from "@/lib/rag/vector";
 import type { Queryable } from "@/lib/records/db";
 import { chunkTag } from "@/lib/records/evidence";
+import { getShortlist } from "@/lib/records/shortlist";
 import { getPoolProfiles } from "@/lib/records/talentPool";
+import type { Recommendation } from "@/lib/scoring/recommendation";
 import type { PoolFilters, SearchRequest } from "@/lib/schemas/talent";
 import type { TalentSearchHit } from "@/lib/talent/client";
 import type { PoolCandidate } from "@/lib/talent/poolFilters";
@@ -265,11 +267,62 @@ export async function findJobMatches(
     .slice(0, options.limit ?? POOL_RESULT_LIMIT);
 }
 
+/** A candidate already screened for the job being matched: ranked by the real screening score. */
+export interface ScreenedForJob {
+  candidateId: string;
+  applicationId: string;
+  jobId: string;
+  /** The application's rank score, 0-100. */
+  score: number;
+  mustMet: { met: number; total: number };
+  recommendation: Recommendation;
+}
+
+/**
+ * Everyone screened for the job, best first (the report order), after the pool filters. The filters
+ * run in SQL on the application's own resume; `restrictTo` narrows to a free-text query's hits.
+ */
+export async function findScreenedForJob(
+  db: Queryable,
+  jobId: string,
+  options: { filters?: PoolFilters; restrictTo?: ReadonlySet<string> } = {},
+): Promise<ScreenedForJob[]> {
+  const params: unknown[] = [jobId];
+  const passing = await db.query<{ application_id: string }>(
+    `SELECT a.id AS application_id
+       FROM applications a
+       JOIN resumes r ON r.id = a.resume_id
+       JOIN candidates cand ON cand.id = a.candidate_id
+      WHERE a.job_description_id = $1 AND a.rank_score IS NOT NULL
+        AND (cand.retain_until IS NULL OR cand.retain_until >= CURRENT_DATE)
+        ${filterSql(options.filters ?? {}, params)}`,
+    params,
+  );
+  const allowed = new Set(passing.rows.map((r) => r.application_id));
+  if (allowed.size === 0) return [];
+
+  const shortlist = await getShortlist(db, jobId);
+  const restrict = options.restrictTo;
+  return shortlist.items
+    .filter((item) => allowed.has(item.applicationId) && (!restrict || restrict.has(item.candidateId)))
+    .sort((a, b) => a.reportRank - b.reportRank)
+    .map((item) => ({
+      candidateId: item.candidateId,
+      applicationId: item.applicationId,
+      jobId,
+      score: item.rankScore,
+      mustMet: { met: item.mustMet, total: item.mustTotal },
+      recommendation: item.recommendation,
+    }));
+}
+
 interface HitSeed {
   candidateId: string;
   matchScore: number;
   mustMet?: { met: number; total: number };
   chunk: { section: string; ordinal: number; content: string; meta: unknown } | null;
+  /** Set for a candidate already screened for the job: links to that application. */
+  screened?: { applicationId: string; jobId: string; recommendation: Recommendation };
 }
 
 function toHit(profile: PoolCandidate, seed: HitSeed): TalentSearchHit {
@@ -287,9 +340,11 @@ function toHit(profile: PoolCandidate, seed: HitSeed): TalentSearchHit {
           text: toSnippet(seed.chunk.content),
         }
       : null,
-    applicationId: profile.applicationId,
-    jobId: profile.jobId,
+    // The profile's own application is its latest across all jobs; a screened hit links to this job's.
+    applicationId: seed.screened?.applicationId ?? profile.applicationId,
+    jobId: seed.screened?.jobId ?? profile.jobId,
     ...(seed.mustMet ? { mustMet: seed.mustMet } : {}),
+    ...(seed.screened ? { screened: { recommendation: seed.screened.recommendation } } : {}),
   };
 }
 
@@ -332,19 +387,28 @@ export async function searchPool(
       ? new Set((await rankByQuery(db, query, filters, embed, POOL_INTERSECT_LIMIT)).map((g) => g.candidateId))
       : undefined;
     const matches = await findJobMatches(db, request.jobId, { filters, minSim: deps.minSim, restrictTo });
+    const screened = await findScreenedForJob(db, request.jobId, { filters, restrictTo });
     const chunks = await loadChunks(
       db,
       matches.flatMap((m) => (m.bestChunkId === null ? [] : [m.bestChunkId])),
     );
-    return hydrate(
-      db,
-      matches.map((m) => ({
+    // Everyone already screened for the job comes first, ranked by their real score; pool candidates
+    // who could still be added (they match the must-haves but were never screened) follow.
+    return hydrate(db, [
+      ...screened.map((s) => ({
+        candidateId: s.candidateId,
+        matchScore: s.score,
+        mustMet: s.mustMet,
+        chunk: null,
+        screened: { applicationId: s.applicationId, jobId: s.jobId, recommendation: s.recommendation },
+      })),
+      ...matches.map((m) => ({
         candidateId: m.candidateId,
         matchScore: similarityToScore(m.meanSim),
         mustMet: { met: m.met, total: m.total },
         chunk: m.bestChunkId === null ? null : chunks.get(m.bestChunkId) ?? null,
       })),
-    );
+    ]);
   }
 
   const groups = await rankByQuery(db, query, filters, embed, POOL_RESULT_LIMIT);

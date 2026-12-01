@@ -195,7 +195,9 @@ export async function getShortlist(
   let runFilter = "";
   if (options.runId) {
     params.push(options.runId);
-    runFilter = " AND a.run_id = $2";
+    // Membership in the run's files, not `a.run_id`: a re-screened applicant keeps the run that created them.
+    runFilter = ` AND a.id IN (SELECT application_id FROM run_files
+                               WHERE run_id = $2 AND application_id IS NOT NULL)`;
   }
 
   const scoreParams = params.slice();

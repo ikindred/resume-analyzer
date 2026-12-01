@@ -179,6 +179,14 @@ export async function persistResume(
         consentAt: now,
         retainUntil: retain,
       });
+      const facts = computeFacts(analysis.experience ?? [], { now });
+      if (facts.totalYears === null && (analysis.experience?.length ?? 0) > 0) {
+        // Durations only (no personal data): shows which date text the parser could not read.
+        console.warn(
+          "[records] years of experience not computed; durations:",
+          JSON.stringify((analysis.experience ?? []).map((e) => e.duration)),
+        );
+      }
       const resume = await createResume(db, {
         candidateId: candidate.id,
         fileName: input.fileName,
@@ -186,7 +194,7 @@ export async function persistResume(
         rawText: loaded.text,
         ocr: loaded.ocr,
         extracted: toStoredBody(analysis),
-        facts: computeFacts(analysis.experience ?? [], { now }),
+        facts,
       });
       return {
         persisted: true as const,

@@ -6,6 +6,7 @@ import {
   failRunFile,
   finishRunFile,
   getActiveRunId,
+  getLatestDoneRunId,
   getRun,
   getRunFileJob,
   insertRunFiles,
@@ -117,6 +118,21 @@ describe("finishRunFile", () => {
     await failRunFile(pool, "f1", "boom");
     expect(statements()[0]).toBe("BEGIN");
     expect(statements().slice(-1)[0]).toBe("COMMIT");
+  });
+});
+
+describe("getLatestDoneRunId", () => {
+  it("looks for the newest finished run of the job", async () => {
+    const { db, calls } = fakeDb(() => [{ id: "run-4" }]);
+    expect(await getLatestDoneRunId(db, "job-1")).toBe("run-4");
+    expect(calls[0].values).toEqual(["job-1"]);
+    expect(calls[0].text).toContain("status = 'done'");
+    expect(calls[0].text).toContain("ORDER BY created_at DESC");
+  });
+
+  it("answers null for a job with no finished run", async () => {
+    const { db } = fakeDb(() => []);
+    expect(await getLatestDoneRunId(db, "job-1")).toBeNull();
   });
 });
 

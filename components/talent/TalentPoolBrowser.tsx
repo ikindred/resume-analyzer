@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DeleteCandidateDialog } from "@/components/candidate/DeleteCandidateDialog";
+import { RecommendationBadge } from "@/components/jobs/ScreeningReport";
+import type { Recommendation } from "@/lib/scoring/recommendation";
 import { Button, Chip, Input, Notice, Select, ToggleChip } from "@/components/ui";
 import { formatYears, relativeTime } from "@/lib/format";
 import {
@@ -41,6 +43,8 @@ interface CardData {
   mustMet: { met: number; total: number } | null;
   snippet: { tag: string; text: string } | null;
   profileHref: string | null;
+  /** Already screened for the matched job: ranked by the real score, nothing left to add. */
+  screenedTier: Recommendation | null;
 }
 
 const hitToCard = (hit: TalentSearchHit): CardData => ({
@@ -50,10 +54,13 @@ const hitToCard = (hit: TalentSearchHit): CardData => ({
   totalYears: hit.totalYears,
   lastScreenedAt: hit.lastScreenedAt,
   skills: hit.skills,
-  score: { value: `${Math.round(hit.matchScore)}%`, label: "match" },
+  score: hit.screened
+    ? { value: String(Math.round(hit.matchScore)), label: "score" }
+    : { value: `${Math.round(hit.matchScore)}%`, label: "match" },
   mustMet: hit.mustMet ?? null,
   snippet: hit.snippet,
   profileHref: hit.applicationId && hit.jobId ? `/jobs/${hit.jobId}/candidates/${hit.applicationId}` : null,
+  screenedTier: hit.screened?.recommendation ?? null,
 });
 
 const candidateToCard = (c: PoolCandidate): CardData => ({
@@ -67,6 +74,7 @@ const candidateToCard = (c: PoolCandidate): CardData => ({
   mustMet: null,
   snippet: null,
   profileHref: c.applicationId && c.jobId ? `/jobs/${c.jobId}/candidates/${c.applicationId}` : null,
+  screenedTier: null,
 });
 
 type ToggleFilters = Omit<PoolFilters, "query">;
@@ -122,14 +130,17 @@ function PoolCard({ card, canAdd, adding, onAdd, onDelete }: PoolCardProps) {
               .join(" · ")}
           </span>
         </div>
-        {card.mustMet ? (
-          <div className="mt-1.5">
-            <Chip
-              tone={card.mustMet.met === card.mustMet.total ? "ok" : "gate"}
-              className="px-2.5 py-1 text-xs font-semibold"
-            >
-              {card.mustMet.met} of {card.mustMet.total} must-haves covered
-            </Chip>
+        {card.mustMet || card.screenedTier ? (
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {card.screenedTier ? <RecommendationBadge tier={card.screenedTier} /> : null}
+            {card.mustMet ? (
+              <Chip
+                tone={card.mustMet.met === card.mustMet.total ? "ok" : "gate"}
+                className="px-2.5 py-1 text-xs font-semibold"
+              >
+                {card.mustMet.met} of {card.mustMet.total} must-haves {card.screenedTier ? "met" : "covered"}
+              </Chip>
+            ) : null}
           </div>
         ) : null}
         {card.skills.length > 0 ? (
@@ -151,15 +162,17 @@ function PoolCard({ card, canAdd, adding, onAdd, onDelete }: PoolCardProps) {
         ) : null}
       </div>
       <div className="flex shrink-0 flex-col gap-2">
-        <Button
-          variant="primary"
-          disabled={!canAdd || adding}
-          onClick={() => onAdd(card)}
-          aria-describedby="pool-add-note"
-          className="text-[13px]"
-        >
-          {adding ? "Adding…" : "Add to job & screen"}
-        </Button>
+        {card.screenedTier ? null : (
+          <Button
+            variant="primary"
+            disabled={!canAdd || adding}
+            onClick={() => onAdd(card)}
+            aria-describedby="pool-add-note"
+            className="text-[13px]"
+          >
+            {adding ? "Adding…" : "Add to job & screen"}
+          </Button>
+        )}
         {card.profileHref ? (
           <Button href={card.profileHref} className="text-[13px]">
             Open profile
@@ -192,6 +205,12 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
 
   const jobTitle = jobs.find((j) => j.id === jobId)?.title ?? "";
+
+  // Arriving with a job picked (from the job page) ranks its applicants right away.
+  useEffect(() => {
+    if (initialJobId) void search();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, []);
 
   async function search(next: { jobId?: string; filters?: ToggleFilters } = {}) {
     const searchJobId = next.jobId ?? jobId;
@@ -231,7 +250,7 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
     setNotice(null);
     try {
       const result = await addPoolToJob({ jobId, candidateIds: [card.key] });
-      router.push(`/jobs/${result.jobId}?runId=${result.runId}`);
+      router.push(`/jobs/${result.jobId}/screening/${result.runId}`);
     } catch (err) {
       setNotice(errorMessage(err, "Could not add the candidate to the job."));
       setAddingKey(null);
@@ -331,8 +350,8 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
       ) : null}
       <p id="pool-add-note" className="m-0 text-xs text-muted">
         {jobId
-          ? `Adds the candidate to "${jobTitle}" and screens them against its requirements. Their resume is not re-processed.`
-          : "Pick a job under “Match against job” to add candidates to it."}
+          ? `Ranks everyone screened for "${jobTitle}" by their score, then pool candidates who could still be added. Adding screens them against its requirements; their resume is not re-processed.`
+          : "Pick a job under “Match against job” to rank its applicants or add candidates to it."}
       </p>
 
       <section aria-label="Results" aria-live="polite">
@@ -341,7 +360,7 @@ export function TalentPoolBrowser({ candidates, counts, jobs, initialJobId }: Ta
             {counts.candidates === 0
               ? "No applicants yet. Screen some resumes and they will appear here."
               : hits !== null && jobId
-                ? "No one in the pool matches this job yet, or everyone has already been screened for it."
+                ? "No one screened for this job matches these filters, and no other pool candidate covers its must-haves."
                 : "No one matches these filters."}
           </p>
         ) : (

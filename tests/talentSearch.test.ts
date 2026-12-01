@@ -199,6 +199,75 @@ describe("searchPool (match against a job)", () => {
     expect(items[1]).toMatchObject({ mustMet: { met: 0, total: 1 } });
   });
 
+  describe("candidates already screened for the job", () => {
+    const passing = (text: string) => text.includes("SELECT a.id AS application_id");
+    const withScreened = (passingRows: Array<{ application_id: string }>): RowHandler => (call, index) => {
+      if (passing(call.text)) return passingRows;
+      if (call.text.includes("FROM job_requirements r JOIN job_descriptions j")) {
+        return [{ id: "r-must", ordinal: 1, label: "Python", kind: "must", weight: 5, version: 1, current_version: 1 }];
+      }
+      if (call.text.includes("a.recruiter_rating")) {
+        return [
+          {
+            id: "app-s",
+            candidate_id: "cand-s",
+            resume_id: "res-s",
+            full_name: "Screened Sam",
+            email: null,
+            phone: null,
+            status: "new",
+            rank_score: 81.4,
+            gated: false,
+            recruiter_rating: null,
+            source: "upload",
+            summary: { version: 2, strengths: [], concerns: [], fit: "strong", gates: { failed: [] } },
+            requirements_version: 1,
+            created_at: new Date("2026-12-01T00:00:00Z"),
+            file_name: "sam.pdf",
+            latest_title: "AI Engineer",
+            facts: { totalYears: 5 },
+            extracted: null,
+          },
+        ];
+      }
+      if (call.text.includes("FROM criterion_scores cs")) {
+        return [
+          { application_id: "app-s", requirement_id: "r-must", rating: 5, confidence: 0.9, evidence_chunk_ids: [], rationale: "ok" },
+        ];
+      }
+      if (isProfiles(call.text)) return [profileRow("cand-s"), profileRow("cand-a"), profileRow("cand-b")];
+      return handler(call, index);
+    };
+
+    it("ranks them first by their real score, linked to this job's application, then the unscreened matches", async () => {
+      const { db } = fakeDb(withScreened([{ application_id: "app-s" }]));
+
+      const items = await searchPool(db, { query: "", jobId: JOB }, { embed, minSim: 0.35 });
+
+      expect(items.map((i) => i.candidateId)).toEqual(["cand-s", "cand-a", "cand-b"]);
+      expect(items[0]).toMatchObject({
+        matchScore: 81.4,
+        applicationId: "app-s",
+        jobId: JOB,
+        mustMet: { met: 1, total: 1 },
+        screened: { recommendation: expect.any(String) },
+      });
+      expect(items[1].screened).toBeUndefined();
+    });
+
+    it("applies the filters to them in SQL, and leaves out whoever does not pass", async () => {
+      const { db, calls } = fakeDb(withScreened([]));
+
+      const items = await searchPool(db, { query: "", jobId: JOB, filters: { minYears: 3 } }, { embed, minSim: 0.35 });
+
+      const sql = calls.find((c) => passing(c.text))!;
+      expect(sql.text).toContain("r.facts->>'totalYears'");
+      expect(sql.text).toContain(">= $2");
+      expect(sql.values).toEqual([JOB, 3]);
+      expect(items.map((i) => i.candidateId)).toEqual(["cand-a", "cand-b"]);
+    });
+  });
+
   it("with a query too, keeps only candidates the free search also finds", async () => {
     const { db } = fakeDb((call, index) => (isVec(call.text) ? [chunkRow(5, "cand-a")] : handler(call, index)));
 
