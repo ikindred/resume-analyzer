@@ -7,7 +7,7 @@
 import type { ModelSelection } from "@/lib/llm/providers";
 import { invokeStructured } from "@/lib/llm/structured";
 import type { RetrievedChunk } from "@/lib/rag/retrieve";
-import { judgeWire, type JudgeWire } from "@/lib/schemas/judge";
+import { judgeBatchWire, judgeWire, type JudgeWire } from "@/lib/schemas/judge";
 import { buildAnchorSection, type CalibrationAnchor } from "@/lib/screening/calibration";
 
 export const JUDGE_MAX_TOKENS = 600;
@@ -81,7 +81,7 @@ export function sanitizeJudgement(
   };
 }
 
-const NO_EVIDENCE: Judgement = {
+export const NO_EVIDENCE: Judgement = {
   rating: 1,
   confidence: 1,
   evidenceChunkIds: [],
@@ -117,6 +117,89 @@ export async function judgeRequirement(input: JudgeInput): Promise<Judgement> {
     data,
     input.chunks.map((c) => c.id),
   );
+}
+
+/** Requirements rated per model call. Eight keeps the answer short (fast) and the prompt focused. */
+export const JUDGE_BATCH_SIZE = 8;
+const JUDGE_BATCH_BASE_TOKENS = 200;
+const JUDGE_BATCH_TOKENS_PER_ITEM = 130;
+
+export function buildJudgeBatchSystemPrompt(): string {
+  return `${buildJudgeSystemPrompt()}
+
+You now receive SEVERAL numbered requirements. Each has its OWN resume chunks. Rate every requirement independently, using only the chunks listed under it; a chunk under one requirement is not evidence for another. Return exactly one entry per requirement, with "requirement" set to its number, and chunkIds taken only from that requirement's own chunks.`;
+}
+
+export interface JudgeItem {
+  requirement: JudgeRequirement;
+  chunks: ReadonlyArray<RetrievedChunk>;
+}
+
+export function buildJudgeBatchUserPrompt(items: ReadonlyArray<JudgeItem>): string {
+  return items
+    .map((item, index) => {
+      const evidence = item.chunks
+        .map((c) => `[chunk ${c.id} | ${c.tag} | ${c.section}]\n${c.content}`)
+        .join("\n\n");
+      return `Requirement ${index + 1} (${item.requirement.kind}): ${item.requirement.label}\n\nResume chunks for requirement ${index + 1}:\n\n${evidence}`;
+    })
+    .join("\n\n=====\n\n");
+}
+
+export interface JudgeBatchInput {
+  items: ReadonlyArray<JudgeItem>;
+  selection: ModelSelection;
+  runId?: string;
+  applicationId?: string;
+}
+
+/**
+ * Judges several requirements in one call and returns one judgement per item, in order. Items with
+ * no evidence are rated "no support" without being sent. Each entry is sanitised against its own
+ * chunks, exactly like a single judgement; a requirement the model skipped or numbered wrongly is
+ * judged again on its own, so a partial answer never loses a rating.
+ */
+export async function judgeRequirements(input: JudgeBatchInput): Promise<Judgement[]> {
+  const single = (item: JudgeItem) =>
+    judgeRequirement({
+      requirement: item.requirement,
+      chunks: item.chunks,
+      selection: input.selection,
+      runId: input.runId,
+      applicationId: input.applicationId,
+    });
+
+  const sent = input.items.flatMap((item, index) => (item.chunks.length > 0 ? [{ item, index }] : []));
+  const judged = new Map<number, Judgement>();
+
+  if (sent.length === 1) {
+    judged.set(sent[0].index, await single(sent[0].item));
+  } else if (sent.length > 1) {
+    const { data } = await invokeStructured({
+      schema: judgeBatchWire,
+      system: buildJudgeBatchSystemPrompt(),
+      user: buildJudgeBatchUserPrompt(sent.map((s) => s.item)),
+      ctx: {
+        operation: "judge",
+        selection: input.selection,
+        maxTokens: JUDGE_BATCH_BASE_TOKENS + sent.length * JUDGE_BATCH_TOKENS_PER_ITEM,
+        runId: input.runId,
+        applicationId: input.applicationId,
+      },
+    });
+    const rows = Array.isArray(data?.judgements) ? data.judgements : [];
+    rows.forEach((row) => {
+      const target = Number.isInteger(row.requirement) ? sent[row.requirement - 1] : undefined;
+      if (!target || judged.has(target.index)) return;
+      judged.set(target.index, sanitizeJudgement(row, target.item.chunks.map((c) => c.id)));
+    });
+    // One at a time: this call already holds a model slot.
+    for (const miss of sent.filter((s) => !judged.has(s.index))) {
+      judged.set(miss.index, await single(miss.item));
+    }
+  }
+
+  return input.items.map((_, index) => judged.get(index) ?? NO_EVIDENCE);
 }
 
 /** Share of the minimum met -> rating: >=1 -> 5, >=.75 -> 4, >=.5 -> 3, >=.25 -> 2, else 1. */

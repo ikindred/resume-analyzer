@@ -16,17 +16,17 @@ describe("limits", () => {
   });
 
   it.each<[string | undefined, number]>([
-    [undefined, 4],
-    ["", 4],
-    ["   ", 4],
-    ["abc", 4],
-    ["2.5", 4],
+    [undefined, 8],
+    ["", 8],
+    ["   ", 8],
+    ["abc", 8],
+    ["2.5", 8],
     ["0", 1],
     ["-3", 1],
     ["1", 1],
     [" 3 ", 3],
-    ["8", 8],
-    ["99", 8],
+    ["16", 16],
+    ["99", 16],
   ])("SCREENING_CONCURRENCY=%j → %i", (raw, expected) => {
     expect(getScreeningConcurrency(raw)).toBe(expected);
   });

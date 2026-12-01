@@ -3,11 +3,11 @@
 export const MAX_RESUME_FILES = 25;
 export const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
-const DEFAULT_CONCURRENCY = 4;
+const DEFAULT_CONCURRENCY = 8;
 const MIN_CONCURRENCY = 1;
-const MAX_CONCURRENCY = 8;
+const MAX_CONCURRENCY = 16;
 
-/** `SCREENING_CONCURRENCY` as an integer in [1, 8]; unset or invalid → 4. */
+/** `SCREENING_CONCURRENCY` as an integer in [1, 16]; unset or invalid → 8. */
 export function getScreeningConcurrency(
   raw: string | undefined = process.env.SCREENING_CONCURRENCY,
 ): number {
