@@ -29,6 +29,11 @@ export interface TalentSearchHit {
   jobId: string | null;
   /** Only when matching against a job: must-have requirements covered by this resume. */
   mustMet?: { met: number; total: number };
+  /**
+   * Set when the candidate was already screened for the matched job: `matchScore` is then the real
+   * screening score (the job report's), not a similarity, and `mustMet` counts rated must-haves.
+   */
+  screened?: { recommendation: "highly_recommended" | "for_interview" | "not_for_interview" };
 }
 
 export class TalentSearchUnavailableError extends Error {

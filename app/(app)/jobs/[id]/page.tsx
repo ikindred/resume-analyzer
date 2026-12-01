@@ -9,7 +9,7 @@ import { getPool } from "@/lib/db";
 import { formatMoney, PHP_RATE_HINT, relativeTime } from "@/lib/format";
 import { loadPageData } from "@/lib/pageData";
 import { getJobOverview } from "@/lib/records/jobs";
-import { getActiveRunId } from "@/lib/records/runs";
+import { getActiveRunId, getLatestDoneRunId } from "@/lib/records/runs";
 import { getShortlist } from "@/lib/records/shortlist";
 import { SHORTLIST_MIN_SCORE, summarizeShortlist } from "@/lib/records/shortlistStats";
 import { isUuid } from "@/lib/screening/runForm";
@@ -28,13 +28,15 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
 
   const result = await loadPageData("job", async () => {
     const db = getPool();
-    const [overview, shortlist, settings, activeRunId] = await Promise.all([
+    const [overview, settings, activeRunId, latestRunId] = await Promise.all([
       getJobOverview(db, params.id),
-      getShortlist(db, params.id),
       getEffectiveSettings(),
       getActiveRunId(db, params.id),
+      getLatestDoneRunId(db, params.id),
     ]);
-    return { overview, shortlist, settings, activeRunId };
+    // The report ranks the latest screening (the resumes just uploaded); a job with no finished run shows all.
+    const shortlist = await getShortlist(db, params.id, { runId: latestRunId ?? undefined });
+    return { overview, shortlist, settings, activeRunId, latestRunId };
   });
 
   if (!result.ok) {
@@ -44,7 +46,7 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
       </Notice>
     );
   }
-  const { overview, shortlist, settings, activeRunId } = result.data;
+  const { overview, shortlist, settings, activeRunId, latestRunId } = result.data;
   if (!overview) notFound();
 
   const stats = summarizeShortlist(shortlist.items);
@@ -88,6 +90,16 @@ export default async function JobPage({ params, searchParams }: JobPageProps) {
       </header>
 
       {runId ? <RunBanner runId={runId} jobId={overview.id} /> : null}
+      {latestRunId ? (
+        <p className="m-0 text-[13px] text-muted">
+          Ranking the {shortlist.items.length} {shortlist.items.length === 1 ? "resume" : "resumes"} from the latest
+          screening. Everyone screened for this job is in the{" "}
+          <Link href={`/talent-pool?jobId=${overview.id}`} className="font-semibold text-accent-text hover:underline">
+            Talent pool
+          </Link>
+          .
+        </p>
+      ) : null}
       {overview.staleCount > 0 && overview.status !== "archived" ? (
         <RescoreBanner
           jobId={overview.id}

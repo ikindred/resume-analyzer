@@ -259,6 +259,21 @@ export async function getActiveRunId(db: Queryable, jobId: string): Promise<stri
   return res.rows[0]?.id ?? null;
 }
 
+/**
+ * The newest run of a job that finished with results. The job's report ranks the resumes of this
+ * run (the ones just uploaded); everyone ever screened for the job lives in the talent pool.
+ */
+export async function getLatestDoneRunId(db: Queryable, jobId: string): Promise<string | null> {
+  const res = await db.query<{ id: string }>(
+    `SELECT id FROM screening_runs
+      WHERE job_description_id = $1 AND status = 'done'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [jobId],
+  );
+  return res.rows[0]?.id ?? null;
+}
+
 export async function getRun(db: Queryable, id: string): Promise<RunSummary | null> {
   const run = await db.query<{
     id: string;
